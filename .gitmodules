@@ -1,6 +1,8 @@
 [submodule "plugins/dsh-mobile-remote"]
 	path = plugins/dsh-mobile-remote
 	url = https://github.com/TDC-TangChaoBanLi/dsh_mobile_plugin.git
+	branch = main
 [submodule "android"]
 	path = android
 	url = https://github.com/TDC-TangChaoBanLi/dsh_mobile_app.git
+	branch = main
