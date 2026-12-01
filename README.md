@@ -1,130 +1,163 @@
 # DSH Mobile
 
-在 Tailscale tailnet 内发布本机 DSH 实例，供手机浏览器与 Android App 使用。项目拆成三个 Git 仓库，当前仓库是总仓库，另外两个以 Git submodule 引入：
+把本机 DSH 发布到 Tailscale 私有网络，让同一 tailnet 内的手机浏览器或 Android App 访问。插件负责 Tailscale Serve、访问链接和 helper；手机端只负责打开页面和显示状态。
 
-| 仓库 | 地址 | 工作区路径 | 内容 |
-| --- | --- | --- | --- |
-| 总仓库 | <https://github.com/TDC-TangChaoBanLi/dsh_mobile_web.git> | 当前目录 | 文档、集成脚本、submodule 指针 |
-| 插件仓库 | <https://github.com/TDC-TangChaoBanLi/dsh_mobile_plugin.git> | `plugins/dsh-mobile-remote/` | DSH bundle：Host 插件、helper、Settings 页面 |
-| App 仓库 | <https://github.com/TDC-TangChaoBanLi/dsh_mobile_app.git> | `android/` | Android App：Kotlin Toolchain + Compose |
+## 前置条件
 
-设计需求见 [PLAN.md](PLAN.md)，落地说明见 [IMPLEMENTATION.md](IMPLEMENTATION.md)。
+电脑：
 
-## 克隆
+- 已安装 DSH，版本在 `>=0.2.2-rc.5 <0.3.0` 范围内。
+- 已安装 Node.js 22 或更高版本。
+- 已安装 Tailscale，并登录你的 tailnet。
+- 已启用 MagicDNS 和 HTTPS 证书。
+- 已安装 pnpm 10 或更高版本；没有全局 pnpm 时见下面的本地准备命令。
+
+手机：
+
+- 已安装 Tailscale，并登录同一个 tailnet。
+- Android 8.0（API 26）或更高版本。
+- 系统 WebView 为 Chrome 94 或更高版本。低于该版本时 DSH 页面可能白屏，App 会提示改用手机浏览器。
+
+## 安装插件
+
+### DSH Desktop
+
+打开 DSH Desktop 的 **Plugins → Add plugin**，选择插件目录或粘贴下面的 GitHub spec。Desktop 会管理自己的 profile；它的安装入口是 **Plugins → Add plugin**。
+
+- 本地目录：指向 `dsh_mobile_web/plugins/dsh-mobile-remote`
+- GitHub：`github:TDC-TangChaoBanLi/dsh_mobile_plugin#<40 位提交号>`
+
+### DSH Web（`dsh web`）
+
+**第一步：在 Linux / macOS / WSL 终端或 Windows PowerShell 中执行：**
 
 ```bash
 git clone --recurse-submodules https://github.com/TDC-TangChaoBanLi/dsh_mobile_web.git
 cd dsh_mobile_web
-# 已克隆但未初始化子模块时：
-git submodule update --init --recursive
-```
-
-子模块更新：
-
-```bash
-git submodule update --remote --merge
-```
-
-## 快速开始
-
-### 1. 插件
-
-```bash
-# 在仓库根目录准备 pnpm（不修改全局）
 npm install --prefix .tools pnpm@10
+```
+
+**第二步：按你的终端选择一种 PATH 写法。**
+
+Linux / macOS / WSL 终端：
+
+```bash
 export PATH="$PWD/.tools/node_modules/.bin:$PATH"
+```
+
+Windows PowerShell：
+
+```powershell
+$env:PATH = "$PWD\.tools\node_modules\.bin;$env:PATH"
+```
+
+**第三步：安装插件，二选一。**
+
+```bash
 dsh plugin --profile web add "$PWD/plugins/dsh-mobile-remote"
 ```
 
-重启 DSH 后打开 **Settings → DSH 移动端**。插件启动时会通过 DSH 的
-`configEditor` 自动把 tailnet 域名写入当前 profile 的
-`connection.trustedHosts`，因此之后**每次启动都不需要**再加
-`--trusted-host`；页面也保留“自动写入 trusted-host”按钮和手动命令作为降级。
-可在插件行配置 `autoTrustHost: false` 关闭自动写入。
+```bash
+dsh plugin --profile web add \
+  "github:TDC-TangChaoBanLi/dsh_mobile_plugin#<40 位提交号>"
+```
 
-Tailscale Serve 需要一次性操作员权限：
+必须使用插件仓库 `dsh_mobile_plugin` 的地址；总仓库根目录不是插件包。建议固定完整的 40 位提交号，避免后续推送改变实际运行的代码。
+
+安装后重启 DSH。
+
+## 配置 Tailscale
+
+Tailscale Serve 用来把本机端口安全地发布到 tailnet。不同系统的一次性准备不同：
+
+### Linux
+
+在 **Linux 终端**执行一次：
 
 ```bash
 sudo tailscale set --operator=$USER
 ```
 
-之后插件会读取 DSH 的实际监听端口（`ctx.webServer.port`），自动分配 HTTPS 端口并执行：
+之后当前用户可以直接运行 `tailscale serve`。
 
-```text
-tailscale serve --bg --https=<port> http://127.0.0.1:<dshPort>
+### Windows
+
+Windows 直接使用 `tailscale serve`；`--operator` 是 Linux 的配置。
+
+**DSH Desktop**：从开始菜单或托盘正常启动。插件会直接调用 Tailscale；如果页面报 `tailscale-permission`，再按下面的管理员方式处理。
+
+**DSH Web**：在普通 Windows PowerShell 中启动；遇到权限错误时再改用管理员 PowerShell。
+
+Windows 上 `tailscale serve` 的权限取决于 Tailscale 版本和安装方式。可以先在普通 PowerShell 里执行 `tailscale serve status` 测试；如果写规则时报 `access denied`，用管理员 PowerShell 执行同样的命令，或先手动添加规则再启动 DSH。
+
+如果 Tailscale 安装在非标准目录，插件可能找不到 `tailscale.exe`。二选一：
+
+1. 设置用户环境变量，然后**完全退出并重新启动 DSH Desktop**：
+
+```powershell
+[Environment]::SetEnvironmentVariable(
+  'DSH_MOBILE_TAILSCALE_BIN',
+  'C:\Program Files\Tailscale\tailscale.exe',
+  'User'
+)
 ```
 
-详见[插件文档](plugins/dsh-mobile-remote/docs/DETAIL.md)。
+2. 打开 **Settings → DSH 移动端**，在“环境”卡片的“Tailscale 路径”输入框里填入 `tailscale.exe` 的完整路径并保存。
 
-### 2. Android App
+也可以直接在插件行配置 `tailscaleBin`。插件页面的环境卡片会显示实际使用的路径和错误原因。
 
-```bash
-cd android
-./kotlin test
-./kotlin build
-./kotlin build -v release
-```
+### WSL
 
-签名（keystore 在 App 子模块的 `android/keystore/`，已被 gitignore）：
+插件在 **DSH 所在的环境**里执行 `tailscale` 命令。
 
-```bash
-# 仓库根目录，签名产物写入根 dist/
-tools/sign-android.sh
+- 如果 DSH 运行在 WSL，请在 WSL 内安装 Linux 版 Tailscale、登录 tailnet，并按 Linux 的方式执行一次 `sudo tailscale set --operator=$USER`。
+- 如果 Tailscale 只安装在 Windows，WSL 里没有 `tailscale` 命令，插件会报告 `tailscale-missing`，也不会自动写 Serve 规则。
+- 在这种组合下，可以在 Windows PowerShell 里手动 Serve 到 WSL 的 DSH 端口；具体命令和限制见 [安装文档的 WSL 章节](docs/install.md#wsl)。
+- 需要 App 扫码、永久入口和通知时，在 WSL 内安装并登录 Tailscale，或把 DSH 放到 Windows 上运行。
 
-# 或直接在 App 子模块内，产物写入 android/dist/
-cd android && tools/sign-android.sh
-```
+## 打开插件页面
 
-也可用环境变量覆盖：
+重启 DSH 后打开 **Settings → DSH 移动端**。
 
-```bash
-export DSH_MOBILE_KEYSTORE="<KEYSTORE_DIR>/dshmobile-release.keystore"
-export DSH_MOBILE_KEYSTORE_PASS_FILE="<KEYSTORE_DIR>/keystore.pass"
-export DSH_MOBILE_KEY_ALIAS=dshmobile
-tools/sign-android.sh
-```
+插件会：
 
-产物：`dist/DSHMobile-<version>-release.apk`。
+- 自动探测 tailnet 域名；
+- 把域名写入当前 profile 的 `connection.trustedHosts`，之后启动直接使用已写入的配置；
+- 为 helper 和每个 DSH 实例分配 HTTPS 端口并写入 Tailscale Serve；
+- 显示每个实例的永久入口、二维码和直达链接。
 
-新克隆请从备份恢复 `android/keystore/`（不随仓库提交），并按需创建 `android/local.properties`。
+如果页面提示 `trusted-host-missing` 或 `tailscale-permission`，按页面上的提示重试；也可以关闭自动写入，改为手动配置。细节见 [安装与配置](docs/install.md)。
 
-## 签名说明
+## 手机浏览器使用
 
-本项目使用 App 仓库内的专用 release keystore（别名 `dshmobile`，CN=DSH Mobile），
-位于 `android/keystore/`，被 `.gitignore` 忽略；请另行备份，丢失后无法覆盖升级
-已安装的 App。脚本不打印密码，也不把秘密写入仓库。App 包名为
-`com.dshmobile.app`，当前版本 `0.1.1`。
+1. 手机连接 Tailscale，登录同一账号。
+2. 在电脑上打开 **Settings → DSH 移动端**，找到实例卡片。
+3. 用手机相机扫描永久入口二维码，或复制永久入口链接发送到手机。
+4. 打开后把永久入口保存为书签或添加到主屏幕。DSH 重启后入口仍然有效。
 
-## 运行前提
+永久入口不包含 DSH 的临时 token；helper 会在打开时自动换到当前有效 token。
 
-- 宿主机与手机登录同一 Tailscale 账号，启用 MagicDNS 与 HTTPS 证书。
-- 已执行一次 `sudo tailscale set --operator=$USER`，否则 Serve 规则写入会被拒绝。
-- DSH 版本在 bundle 的 `engines.dsh` 范围内（当前 `0.2.2-rc.5`）。
-- Android 8.0（API 26）及以上。
-- 首次接入可让插件自动写入 `connection.trustedHosts`；之后启动无需 `--trusted-host`。
+## 安装 Android App
 
-## 验证
+1. 获取签名的 release APK（`DSHMobile-<version>-release.apk`）。如果拿到的是源码，构建与签名步骤见 [安装文档](docs/install.md#构建-android-app)。
+2. 在手机上安装 APK，打开 DSH Mobile。
+3. 点“添加机器”，扫描插件卡片上的永久入口二维码。
+4. 回到仪表盘，点实例即可在 App 内打开；顶部“浏览器”按钮可随时改用系统浏览器。
 
-```bash
-tools/verify-plugin.sh          # 插件单测（转调子模块 scripts/verify.sh）
-tools/test-profile.sh           # 隔离 DSH（端口 3901，临时 DSH_HOME）
-cd android && ./kotlin test && ./kotlin build
-```
+0.1.5 修复了部分 Android 16 + WebView 158 设备把页面 `100%` 高度计算为 0 导致的白屏，并调整了系统返回键、顶栏高度和首屏加载；请优先使用 0.1.5 或更高版本。
 
-`tools/test-profile.sh` 不触碰当前 3080 GUI 或容器内的 3890 DSH。
+App 需要 Tailscale 处于连接状态。如果仪表盘显示不可达，先在手机浏览器里打开永久入口，确认网络和证书正常。
 
-## 安全边界
+## 遇到问题
 
-- 仅 tailnet 可达，不使用 Funnel、不暴露公网。
-- 每台机器独立配对密钥，可在插件页面轮换；App 端用 Android Keystore 加密保存。
-- helper 只读 + 重定向，无远程启动或控制接口。
-- 不修改 DSH 核心、不收集遥测、不上传数据。
+- App 内打开后白屏：先看页面底部的诊断卡片；上面会显示 WebView 版本和控制台错误。也可以点顶部“浏览器”直接打开。
+- 401、403、证书错误、helper 或 Serve 失败：见 [排障](docs/troubleshooting.md)。
+- 永久入口和 token 的关系：见 [访问链接与 token](docs/access-and-token.md)。
 
-## 已知限制
+## 更多文档
 
-- 本机 Tailscale Serve 已生效（443 → helper、8443 → DSH）；新机器仍需一次性 `sudo tailscale set --operator=$USER`。
-- 本机没有 Android 设备/模拟器：真机 WebView、相机、通知行为需在设备上验证。
-- 自启一键启用目前只实现 Linux systemd 用户单元；Windows/macOS 需手动配置。
-- 多实例依赖每个实例安装并加载本插件；未安装插件的实例只能被检测到，不能生成 token 链接。
-- 容器内 DSH 与宿主机 `HOME` 不同，插件按 `HOME` 过滤，不会操作容器实例。
-- 子模块是独立仓库；在子模块内的提交需要进入对应目录 push，不能只提交总仓库的指针。
+安装细节、token、排障、架构和开发笔记都在 [文档索引](docs/README.md)。常用的直接入口：
+
+- [安装与配置](docs/install.md)
+- [访问链接与 token](docs/access-and-token.md)
+- [排障](docs/troubleshooting.md)
