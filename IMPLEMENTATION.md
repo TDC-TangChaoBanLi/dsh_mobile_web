@@ -56,6 +56,8 @@
 | App release 构建与签名 | 本次通过（0.1.5 / versionCode 6；CN=DSH Mobile，包名 `com.dshmobile.app`，专用 keystore） |
 | 真机 WebView 打开实例 | 本次通过（Honor Android 16 真机，WebView 158；0.1.5 页面正常渲染） |
 | 真机相机 / 通知 / 后台行为 | 未验证 |
+| 真机系统返回键 | 本次通过（左右侧边栏返回聊天，聊天界面返回桌面） |
+| 真机紧凑顶栏与浏览器图标 | 本次通过（48dp 顶栏，浏览器入口为图标） |
 | Windows DSH Desktop | 未验证（本机没有 Windows Desktop 运行环境） |
 
 ## 交付产物
