@@ -120,7 +120,7 @@ cd android && ./kotlin test && ./kotlin build
 
 ## 已知限制
 
-- Tailscale 已安装并登录，但 Serve 写入仍需一次性 `sudo tailscale set --operator=$USER` 授权。
+- 本机 Tailscale Serve 已生效（443 → helper、8443 → DSH）；新机器仍需一次性 `sudo tailscale set --operator=$USER`。
 - 本机没有 Android 设备/模拟器：真机 WebView、相机、通知行为需在设备上验证。
 - 自启一键启用目前只实现 Linux systemd 用户单元；Windows/macOS 需手动配置。
 - 多实例依赖每个实例安装并加载本插件；未安装插件的实例只能被检测到，不能生成 token 链接。

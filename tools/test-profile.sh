@@ -22,6 +22,26 @@ cleanup() {
       kill "$HELPER_PID" 2>/dev/null || true
     fi
   fi
+  # Remove only Serve mappings this test created, verifying the target first.
+  if command -v tailscale >/dev/null 2>&1 && [[ -f "$STATE_DIR/serve.json" ]]; then
+    python3 - "$STATE_DIR/serve.json" <<'PY' 2>/dev/null | while read -r port target; do
+import json, sys
+try:
+    data = json.load(open(sys.argv[1]))
+except Exception:
+    raise SystemExit
+for item in data.get('owned', []):
+    p = item.get('httpsPort')
+    t = item.get('targetPort')
+    if isinstance(p, int) and isinstance(t, int):
+        print(p, t)
+PY
+      current=$(tailscale serve status --json 2>/dev/null | python3 -c "import json,sys; d=json.load(sys.stdin); print(next((v.get('Handlers',{}).get('/',{}).get('Proxy','') for k,v in d.get('Web',{}).items() if k.endswith(':'+sys.argv[1])), ''))" "$port" 2>/dev/null || true)
+      if [[ "$current" == *":$target"* ]]; then
+        tailscale serve --https="$port" off >/dev/null 2>&1 || true
+      fi
+    done
+  fi
   case "$TEST_HOME" in
     /tmp/dsh-mobile-verify-*|"${TMPDIR:-/tmp}"/dsh-mobile-verify-*) rm -rf "$TEST_HOME" ;;
     *) echo "refusing to remove unexpected test home: $TEST_HOME" >&2 ;;
@@ -73,6 +93,25 @@ API="http://127.0.0.1:${PORT}/dsh-mobile/api/state"
 curl -fsS -b "$COOKIE_JAR" "$API" -o "$TEST_HOME/state.json"
 head -c 400 "$TEST_HOME/state.json"
 echo
+# The plugin should auto-write the tailnet host into the isolated profile.
+TRUST=""
+for _ in $(seq 1 30); do
+  curl -fsS -b "$COOKIE_JAR" "$API" -o "$TEST_HOME/state.json" 2>/dev/null || true
+  TRUST=$(python3 - "$TEST_HOME/state.json" <<'PY' 2>/dev/null || true
+import json, sys
+try:
+    data = json.load(open(sys.argv[1]))
+except Exception:
+    raise SystemExit
+print(bool(data.get('state', {}).get('setup', {}).get('trust')))
+PY
+)
+  [[ "$TRUST" == "True" ]] && break
+  sleep 0.5
+done
+echo "auto trusted-host: ${TRUST:-unknown}"
+[[ "$TRUST" == "True" ]] || { echo "auto trusted-host failed" >&2; exit 1; }
+
 PAGE=$(curl -fsS -b "$COOKIE_JAR" "http://127.0.0.1:${PORT}/")
 if grep -q 'dsh-mobile-remote' <<<"$PAGE"; then
   echo "client module: present in boot manifest"
