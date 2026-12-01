@@ -86,6 +86,8 @@ tools/sign-android.sh
 
 产物：`dist/DSHMobile-<version>-release.apk`。
 
+新克隆请从备份恢复 `android/keystore/`（不随仓库提交），并按需创建 `android/local.properties`。
+
 ## 签名说明
 
 本项目使用 App 仓库内的专用 release keystore（别名 `dshmobile`，CN=DSH Mobile），
