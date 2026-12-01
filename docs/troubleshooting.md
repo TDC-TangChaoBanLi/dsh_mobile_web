@@ -69,7 +69,7 @@ chrome://inspect
 
 ## 系统返回键与页面缓存
 
-App 0.1.6 起，实例页的系统返回键按 DSH 页面状态处理：
+App 0.1.7 起，实例页的系统返回键按 DSH 页面状态处理：
 
 1. 右侧边栏打开时：关闭右侧边栏，回到聊天界面。
 2. 左侧边栏打开时：关闭左侧边栏，回到聊天界面。
@@ -87,6 +87,43 @@ WebView 的缓存：
 - DSH 的 HTML 和静态资源响应带 `cache-control: no-cache` 和 ETag，所以每次打开会重新校验，未变化时使用 304，不会完整重下。
 - 登录 cookie 默认保留 30 天；DOM 存储和 localStorage 保持开启。
 - 首次打开仍需执行 DSH 的前端脚本，这是主要耗时；加载期间 App 显示深色加载层，减少黑屏闪烁。
+
+## 安装插件时报 spawn pnpm ENOENT
+
+DSH 的插件管理器会从**它自己的进程环境**调用 `pnpm`。以下情况会找不到：
+
+- 只在一个终端里临时 `export PATH` 指向 `.tools/node_modules/.bin`；
+- 通过 `npm install --prefix .tools pnpm@10` 装了本地 pnpm，但从桌面图标或另一个终端启动 DSH；
+- pnpm 不在 DSH 进程的 `PATH` 中。
+
+DSH Desktop 和 `dsh web` 都可能有这个问题，因为插件管理是由 DSH 进程调用的，不是由你的当前终端调用。
+
+处理：
+
+1. 安装全局 pnpm：
+
+```bash
+npm install -g pnpm@10
+```
+
+2. 在启动 DSH 的同一个环境里确认：
+
+```bash
+pnpm --version
+```
+
+3. 完全退出 DSH（Desktop 连托盘一起退出），再重新启动，重新安装插件。
+
+Windows 上如果 `npm install -g pnpm@10` 之后仍然找不到，检查 `%APPDATA%\npm` 是否在 PATH 中。也可以在 profile 的 `plugin-manager` 行配置 `pnpmCommand` 为 `pnpm.cmd` 的绝对路径：
+
+```yaml
+- id: plugin-manager
+  name: "@deepseek-ai/dsh-plugin-manager"
+  config:
+    pnpmCommand: 'C:\path\to\pnpm.cmd'
+```
+
+只把 pnpm 放在当前终端 PATH 里，对已经在运行的 DSH 或从图形界面启动的 DSH Desktop 不生效。
 
 ## 401：认证失败
 

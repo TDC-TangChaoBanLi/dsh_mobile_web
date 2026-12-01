@@ -39,6 +39,8 @@ export PATH="$PWD/.tools/node_modules/.bin:$PATH"
 
 本地副本只用于本地目录安装；从 GitHub 安装不需要克隆本仓库，只需要可用的 pnpm。
 
+DSH 的插件管理器从 DSH 进程的环境里调用 `pnpm`，不是从你当前终端调用。只在某个终端里临时设置的 PATH 对已经运行或从桌面图标启动的 DSH 不生效；Desktop 和 `dsh web` 都建议安装全局 pnpm。
+
 ## Tailscale 按系统准备
 
 插件通过调用 `tailscale serve` 写入映射。不同系统的准备方式不同：

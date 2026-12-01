@@ -58,6 +58,7 @@ sdk.dir=~/project/android-sdk
 - 安装用 `dsh plugin --profile <name> add <spec>`，spec 可以是本地目录、npm 包、tarball 或 Git 地址。
 - Git 安装受支持，但 pnpm 拉取的是源码；如果包有 `prepare` 脚本，pnpm 10 及以上需要 `allowBuilds` 授权。当前插件没有构建步骤。
 - Git 安装可以不带提交号，默认跟随仓库默认分支；需要可复现时再自行固定提交，未固定的安装不会被 DSH 标记为可更新。
+- DSH 插件管理器从 DSH 进程的 PATH 调用 `pnpm`，不会继承某个终端的临时 PATH；`.tools` 本地 pnpm 只适合从同一 shell 启动的 `dsh web`。Desktop 和已运行的 DSH 需要全局 pnpm 或 `pnpmCommand` 绝对路径，否则会报 `spawn pnpm ENOENT`。
 
 ### Host/Origin 信任
 

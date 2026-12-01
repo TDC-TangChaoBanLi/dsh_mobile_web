@@ -26,7 +26,7 @@
 - WebView 视口高度修正：部分 Android 16 + WebView 158 会把 `100%`/`100vh` 计算成 0；App 在页面可见和加载完成时注入 `window.innerHeight` 像素高度，并监听尺寸变化。
 - 系统返回键：左右侧边栏 → 聊天界面；聊天界面 → 退到后台并回到桌面，保留 WebView；DSH 页面内的弹窗先用 Escape 关闭。
 - 实例页顶栏压缩为 48dp，浏览器入口改为图标。
-- 首屏体验：显式使用 WebView HTTP 缓存（DSH 资源仍按 ETag 重新校验），加载期间显示深色加载层，避免黑屏闪烁。
+- 首屏体验：显式使用 WebView HTTP 缓存（DSH 资源仍按 ETag 重新校验）；加载期间显示深色加载层，并等待 DSH 启动页消失后才显示 WebView，避免露出浅色启动页。
 - Windows Desktop 支持：插件支持 `tailscaleBin` 配置和 `DSH_MOBILE_TAILSCALE_BIN` 环境变量；helper 启动时设置 `ELECTRON_RUN_AS_NODE=1`，适配 Electron。
 - 前台 SSE 与 WorkManager 后台轮询。
 - 插件单元测试、App JVM 单元测试、release 签名脚本。
@@ -53,8 +53,8 @@
 | 宿主 DSH 与容器 DSH 隔离 | 既有记录，本次未复验（只读检查；容器 PID 与端口未变化） |
 | App `./kotlin test` | 本次通过（24 项 JVM 单测） |
 | App `./kotlin build` | 本次通过 |
-| App release 构建与签名 | 本次通过（0.1.6 / versionCode 7；CN=DSH Mobile，包名 `com.dshmobile.app`，专用 keystore） |
-| 真机 WebView 打开实例 | 本次通过（Honor Android 16 真机，WebView 158；0.1.6 页面正常渲染） |
+| App release 构建与签名 | 本次通过（0.1.7 / versionCode 8；CN=DSH Mobile，包名 `com.dshmobile.app`，专用 keystore） |
+| 真机 WebView 打开实例 | 本次通过（Honor Android 16 真机，WebView 158；0.1.7 页面正常渲染） |
 | 真机相机 / 通知 / 后台行为 | 未验证 |
 | 真机系统返回键 | 本次通过（左右侧边栏返回聊天，聊天界面退到后台并保留页面） |
 | 真机紧凑顶栏与浏览器图标 | 本次通过（48dp 顶栏，浏览器入口为图标） |
@@ -63,7 +63,7 @@
 ## 交付产物
 
 - 插件：`plugins/dsh-mobile-remote/`（submodule；可本地 link 安装，也可从 GitHub 固定提交安装）。
-- 签名 APK：`dist/DSHMobile-0.1.6-release.apk` 和 `.sha256`；keystore 在 `android/keystore/`（别名 `dshmobile`，已被 gitignore）。
+- 签名 APK：`dist/DSHMobile-0.1.7-release.apk` 和 `.sha256`；keystore 在 `android/keystore/`（别名 `dshmobile`，已被 gitignore）。
 - 脚本：`tools/sign-android.sh`、`tools/verify-plugin.sh`、`tools/test-profile.sh`。
 - 文档：根目录 `README.md`、`docs/`、本文件，以及插件子仓库的 `docs/DETAIL.md`。
 
