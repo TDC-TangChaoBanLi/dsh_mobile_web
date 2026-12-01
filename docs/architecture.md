@@ -71,6 +71,26 @@ tailscale serve --bg --https=<p> http://127.0.0.1:<target>
 
 插件不会执行 `tailscale serve reset`，只删除自己记录过、且目标仍然匹配的规则。外部规则和别的 DSH 实例的规则不会被误删。
 
+## DSH 端口与插件跟随
+
+DSH Web 的默认监听端口是 `3080`。如果这个端口已被占用，DSH 启动会因 `EADDRINUSE` 失败，**不会自动切换到下一个端口**。需要换端口时，显式传入：
+
+```bash
+dsh --profile web --port 0
+```
+
+`--port 0` 让操作系统选择一个空闲端口；也可以指定一个确定的空闲端口。插件读取的是 `ctx.webServer.port`，也就是实际绑定后的端口，而不是假设 3080。
+
+插件按以下方式跟随端口：
+
+- 每个实例的心跳记录包含 `dshPort`，默认每 10 秒更新一次；
+- Serve 对账默认每 30 秒执行一次，DSH 启动时也会立即执行；
+- 对账时如果发现实例的 `dshPort` 变化，会把对应 HTTPS 端口的代理目标改成新端口；
+- 对外 HTTPS 端口如果保持不变，永久入口和二维码继续可用；
+- 如果外部 HTTPS 端口因冲突必须变化，旧二维码和旧永久入口会失效，需要重新配对。
+
+手动设置 `tailscaleBin` 只决定插件调用哪个 `tailscale` 可执行文件，不改变、也不固定任何端口。端口仍由 DSH 实际监听端口和插件自动分配逻辑决定。
+
 ## Host 与 Origin 信任
 
 Tailscale Serve 会保留原始 `Host` 请求头。DSH 0.2.2 的 Host/Origin 信任墙只接受回环地址、监听地址本身，或 `connection.trustedHosts` 中声明的 authority。因此直接访问 `https://<tailnet-host>:<端口>` 时，DSH 可能返回 403。

@@ -221,7 +221,7 @@ git submodule update --init --recursive
 打开 DSH Desktop 的 **Plugins → Add plugin**，选择 `plugins/dsh-mobile-remote` 目录，或粘贴：
 
 ```text
-github:TDC-TangChaoBanLi/dsh_mobile_plugin#<40 位提交号>
+github:TDC-TangChaoBanLi/dsh_mobile_plugin
 ```
 
 Desktop 使用自己的 profile，不要用 `--profile web` 安装。安装后重启 Desktop。
@@ -240,14 +240,14 @@ DSH 的插件管理器支持 pnpm 的 Git 地址，可以直接从 GitHub 安装
 
 ```bash
 dsh plugin --profile web add \
-  "github:TDC-TangChaoBanLi/dsh_mobile_plugin#<40 位提交号>"
+  "github:TDC-TangChaoBanLi/dsh_mobile_plugin"
 ```
 
 等价的 HTTPS 写法：
 
 ```bash
 dsh plugin --profile web add \
-  "git+https://github.com/TDC-TangChaoBanLi/dsh_mobile_plugin.git#<40 位提交号>"
+  "git+https://github.com/TDC-TangChaoBanLi/dsh_mobile_plugin.git"
 ```
 
 也可以把同样的安装 spec 粘贴到 DSH 的 **Plugins → Add plugin** 对话框。插件管理器会在安装前用 `git ls-remote` 检查 GitHub 是否可达，然后交给 pnpm 下载。
@@ -255,7 +255,7 @@ dsh plugin --profile web add \
 注意事项：
 
 - **必须使用 `dsh_mobile_plugin` 的地址。** 总仓库 `dsh_mobile_web` 的根目录没有 `package.json`，不能作为插件包安装。
-- **固定完整的 40 位提交号。** 使用分支名或标签也能装上，但后续推送会悄悄改变实际运行的代码，而且 DSH 不会把这种安装标记为可更新。固定提交号后，升级就是换一个新的提交号。
+- 不写提交号时安装仓库默认分支的最新代码；需要可复现的版本时，可以自行在地址后追加提交号。
 - 当前插件没有构建步骤，安装后直接可用。如果以后加入 `prepare` 脚本，pnpm 10 及以上会拒绝在未授权时执行构建脚本；DSH 会列出待授权的包，需要在该 profile 的 `pnpm-workspace.yaml` 中写入 `allowBuilds`，或在插件页面点“允许这些脚本并重试”。授权等同于允许该包的代码在安装时以当前用户权限执行，只对可信来源授权。
 - 仓库是私有仓库时，需要提前配置 Git 凭据或 SSH。DSH 的 GitHub 预检查会关闭 Git 的交互式密码提示；预检查失败会直接报告 `spec-host`，不会卡在等待输入。
 - 包里的 `"private": true` 只阻止发布到 npm，不影响从 Git 安装。
@@ -336,6 +336,8 @@ dsh --profile web --trusted-host <tailnet-host>
 `--trusted-host` 只对本次启动有效；长期使用应写入 profile 配置。设置 `autoTrustHost: false` 可以完全关闭自动写入，由你自行管理。
 
 ## Tailscale Serve
+
+DSH Web 默认使用 3080；端口被占用时 DSH 会启动失败，不会自动顺延。需要换端口时使用 `--port 0`（由系统分配空闲端口）或指定一个空闲端口。插件读取的是 DSH 实际绑定的端口，并会在后续对账中更新 Serve 目标。
 
 插件会读取 DSH 的实际监听端口，自动分配 HTTPS 端口并执行：
 

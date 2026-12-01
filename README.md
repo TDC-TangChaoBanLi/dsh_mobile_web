@@ -25,7 +25,7 @@
 打开 DSH Desktop 的 **Plugins → Add plugin**，选择插件目录或粘贴下面的 GitHub spec。Desktop 会管理自己的 profile；它的安装入口是 **Plugins → Add plugin**。
 
 - 本地目录：指向 `dsh_mobile_web/plugins/dsh-mobile-remote`
-- GitHub：`github:TDC-TangChaoBanLi/dsh_mobile_plugin#<40 位提交号>`
+- GitHub：`github:TDC-TangChaoBanLi/dsh_mobile_plugin`
 
 ### DSH Web（`dsh web`）
 
@@ -59,10 +59,10 @@ dsh plugin --profile web add "$PWD/plugins/dsh-mobile-remote"
 
 ```bash
 dsh plugin --profile web add \
-  "github:TDC-TangChaoBanLi/dsh_mobile_plugin#<40 位提交号>"
+  "github:TDC-TangChaoBanLi/dsh_mobile_plugin"
 ```
 
-必须使用插件仓库 `dsh_mobile_plugin` 的地址；总仓库根目录不是插件包。建议固定完整的 40 位提交号，避免后续推送改变实际运行的代码。
+必须使用插件仓库 `dsh_mobile_plugin` 的地址；总仓库根目录不是插件包。
 
 安装后重启 DSH。
 
@@ -144,7 +144,7 @@ Windows 上 `tailscale serve` 的权限取决于 Tailscale 版本和安装方式
 3. 点“添加机器”，扫描插件卡片上的永久入口二维码。
 4. 回到仪表盘，点实例即可在 App 内打开；顶部“浏览器”按钮可随时改用系统浏览器。
 
-0.1.5 修复了部分 Android 16 + WebView 158 设备把页面 `100%` 高度计算为 0 导致的白屏，并调整了系统返回键、顶栏高度和首屏加载；请优先使用 0.1.5 或更高版本。
+0.1.6 修复了部分 Android 16 + WebView 158 设备把页面 `100%` 高度计算为 0 导致的白屏，并调整了系统返回键、顶栏高度和首屏加载；请优先使用 0.1.6 或更高版本。
 
 App 需要 Tailscale 处于连接状态。如果仪表盘显示不可达，先在手机浏览器里打开永久入口，确认网络和证书正常。
 

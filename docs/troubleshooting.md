@@ -69,13 +69,15 @@ chrome://inspect
 
 ## 系统返回键与页面缓存
 
-App 0.1.5 起，实例页的系统返回键按 DSH 页面状态处理：
+App 0.1.6 起，实例页的系统返回键按 DSH 页面状态处理：
 
 1. 右侧边栏打开时：关闭右侧边栏，回到聊天界面。
 2. 左侧边栏打开时：关闭左侧边栏，回到聊天界面。
-3. 聊天界面（两侧边栏都关闭）时：退出 App，回到手机桌面。
+3. 聊天界面（两侧边栏都关闭）时：退到后台并回到手机桌面；App 保留当前 WebView，再次打开回到该对话。
 4. 有弹窗或菜单时：先发送 Escape 关闭。
 5. 侧边栏关闭动画期间：短暂等待后重试，避免误退出。
+
+这是“退到后台”而不是“结束进程”。系统内存紧张时仍可能回收 App；再次打开会重新加载。
 
 如果某个 DSH 页面版本调整了侧边栏结构，返回键可能退化为直接退出 App；届时把 DSH 版本和页面状态告诉开发者。
 
@@ -192,6 +194,7 @@ tailscale serve status
 - Windows Desktop：helper 启动失败。插件已用 `ELECTRON_RUN_AS_NODE=1` 让 Electron 以 Node 方式运行 helper；如果 Electron 的 fuses 禁止该模式，需要用 Node 手动启动 helper，或改用 `dsh web`。
 - WSL：插件在 WSL 内找不到 `tailscale`，或者 Tailscale 只安装在 Windows。请在 WSL 内安装 Linux 版 Tailscale，或把 DSH 放到 Windows 上运行。
 - 目标端口被别的 Serve 规则占用；插件会自动换端口，不会覆盖别人的规则。
+- DSH 的 `3080` 被占用：DSH 不会自动换端口，启动会失败。用 `--port 0` 让系统分配空闲端口，或显式指定一个空闲端口；插件会读取实际端口并更新 Serve 目标。
 - 端口被 Tailscale 拒绝；插件会尝试下一个候选端口，超过次数后报告失败。
 - 手动执行过 `tailscale serve reset`，把插件规则清掉了；在插件页面点“刷新”或重启 DSH 重新对账。
 

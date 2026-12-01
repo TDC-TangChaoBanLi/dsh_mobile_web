@@ -57,7 +57,7 @@ sdk.dir=~/project/android-sdk
 - `engines.dsh` 决定兼容范围；安装和启动都会检查。
 - 安装用 `dsh plugin --profile <name> add <spec>`，spec 可以是本地目录、npm 包、tarball 或 Git 地址。
 - Git 安装受支持，但 pnpm 拉取的是源码；如果包有 `prepare` 脚本，pnpm 10 及以上需要 `allowBuilds` 授权。当前插件没有构建步骤。
-- Git 安装应固定完整 40 位提交号；分支或标签安装不会被 DSH 标记为可更新。
+- Git 安装可以不带提交号，默认跟随仓库默认分支；需要可复现时再自行固定提交，未固定的安装不会被 DSH 标记为可更新。
 
 ### Host/Origin 信任
 
@@ -111,7 +111,7 @@ sdk.dir=~/project/android-sdk
 - **不要提交 keystore、密码、配对密钥、token**。日志和文档中的主机名、密钥要脱敏。
 - **Windows 上的 DSH 可能有两种形态**：DSH Desktop 通过 **Plugins → Add plugin** 安装插件，使用自己的 profile，不要用 `--profile web`；`dsh web` 才用 `--profile web`。插件通过 `config.tailscaleBin`、`DSH_MOBILE_TAILSCALE_BIN`、`PATH`、标准安装目录依次查找 `tailscale.exe`。
 - **Windows 的 `tailscale serve` 权限因版本和安装方式而异**。在 Tailscale 1.104.7 上，普通 PowerShell 可以写入和删除 Serve 规则；不要把“必须管理员”写死。文档应让用户先按普通用户尝试，失败后再用管理员 PowerShell 或手动规则。
-- **DSH 页面的系统返回映射**：DSH Web DOM 用 `[data-sidebar-right-expand="true"]` 打开右侧边栏，`[data-sidebar-right-toggle="true"]` 收起右侧边栏，`[data-shortcut-modal="sidebar"]` 是左侧导航（打开时 `rect.left >= 0`），`[data-sidebar-toggle="true"]` 关闭左侧导航。App 的返回顺序是右栏 → 聊天、左栏 → 聊天、聊天 → 退出；左侧栏关闭按钮在动画期间可能尚未可见，需要短暂重试。
+- **DSH 页面的系统返回映射**：DSH Web DOM 用 `[data-sidebar-right-expand="true"]` 打开右侧边栏，`[data-sidebar-right-toggle="true"]` 收起右侧边栏，`[data-shortcut-modal="sidebar"]` 是左侧导航（打开时 `rect.left >= 0`），`[data-sidebar-toggle="true"]` 关闭左侧导航。App 的返回顺序是右栏 → 聊天、左栏 → 聊天、聊天 → `moveTaskToBack(true)` 保留 WebView；左侧栏关闭按钮在动画期间可能尚未可见，需要短暂重试。
 - **DSH Desktop 运行在 Electron 下**。插件拉起 helper 时设置 `ELECTRON_RUN_AS_NODE=1`，让 Desktop 的可执行文件以 Node 方式运行 helper；普通 Node 会忽略该变量。若 Electron fuses 禁止该模式，helper 会启动失败，页面和 `helper.log` 会显示原因。
 - **Android 构建的 JDK 下载可能很慢**。Kotlin Toolchain 默认会下载 Temurin JDK 25；网络受限时可以临时把 `androidApp/module.yaml` 的 `settings.jvm.jdk.selectionMode` 设为 `javaHome`，并 `export JAVA_HOME` 指向本机 JDK 25，验证后还原，不要把环境特定的设置提交。
 - **Android SDK 许可**。工具链使用的 SDK 目录下必须有 `licenses/android-sdk-license`，否则会报“Some licenses have not been accepted”。这是本机 SDK 状态，不是仓库问题。
