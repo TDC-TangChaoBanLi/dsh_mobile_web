@@ -1,0 +1,20 @@
+# Local tooling and integration test caches
+.tools/
+node_modules/
+
+# Signed APK output (deliverable is rebuilt locally)
+dist/
+*.apk
+*.aab
+*.idsig
+
+# Signing material must never be committed
+*.keystore
+*.jks
+*.pass
+*.p12
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
