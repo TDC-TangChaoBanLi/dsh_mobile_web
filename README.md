@@ -10,7 +10,7 @@
 - 已安装 Node.js 22 或更高版本。
 - 已安装 Tailscale，并登录你的 tailnet。
 - 已启用 MagicDNS 和 HTTPS 证书。
-- 已安装 pnpm 10 或更高版本；没有全局 pnpm 时见下面的本地准备命令。
+- 已安装 pnpm 10 或更高版本；没有 pnpm 时见下面的安装方法。
 
 手机：
 
@@ -20,47 +20,65 @@
 
 ## 安装插件
 
-### DSH Desktop
+插件安装由 DSH 的插件管理器调用 pnpm 完成，所以需要 pnpm 10 或更高版本。
 
-打开 DSH Desktop 的 **Plugins → Add plugin**，选择插件目录或粘贴下面的 GitHub spec。Desktop 会管理自己的 profile；它的安装入口是 **Plugins → Add plugin**。
+先确认：
 
-- 本地目录：指向 `dsh_mobile_web/plugins/dsh-mobile-remote`
-- GitHub：`github:TDC-TangChaoBanLi/dsh_mobile_plugin`
+```bash
+pnpm --version
+```
 
-### DSH Web（`dsh web`）
+没有 pnpm 时，任选一种安装方式：
 
-**第一步：在 Linux / macOS / WSL 终端或 Windows PowerShell 中执行：**
+```bash
+npm install -g pnpm@10
+```
+
+```bash
+corepack enable
+corepack prepare pnpm@10 --activate
+```
+
+### 方式一：从 GitHub 安装（不需要克隆本仓库）
+
+在 Linux / macOS / WSL 终端或 Windows PowerShell 中执行：
+
+```bash
+dsh plugin --profile web add \
+  "github:TDC-TangChaoBanLi/dsh_mobile_plugin"
+```
+
+DSH Desktop 则在 **Plugins → Add plugin** 中粘贴同一个地址：
+
+```text
+github:TDC-TangChaoBanLi/dsh_mobile_plugin
+```
+
+### 方式二：从本地源码安装（需要克隆）
 
 ```bash
 git clone --recurse-submodules https://github.com/TDC-TangChaoBanLi/dsh_mobile_web.git
 cd dsh_mobile_web
+
+# 只有没有全局 pnpm 时才需要；它会在仓库内准备一个本地副本
 npm install --prefix .tools pnpm@10
 ```
-
-**第二步：按你的终端选择一种 PATH 写法。**
 
 Linux / macOS / WSL 终端：
 
 ```bash
 export PATH="$PWD/.tools/node_modules/.bin:$PATH"
+dsh plugin --profile web add "$PWD/plugins/dsh-mobile-remote"
 ```
 
 Windows PowerShell：
 
 ```powershell
 $env:PATH = "$PWD\.tools\node_modules\.bin;$env:PATH"
-```
-
-**第三步：安装插件，二选一。**
-
-```bash
 dsh plugin --profile web add "$PWD/plugins/dsh-mobile-remote"
 ```
 
-```bash
-dsh plugin --profile web add \
-  "github:TDC-TangChaoBanLi/dsh_mobile_plugin"
-```
+本地源码安装是链接方式，之后在子模块里 `git pull` 并重启 DSH 即可；GitHub 安装是复制方式，更新时需要重新执行安装命令。
 
 必须使用插件仓库 `dsh_mobile_plugin` 的地址；总仓库根目录不是插件包。
 

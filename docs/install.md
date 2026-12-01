@@ -19,12 +19,25 @@
 辅助工具：
 
 - `pnpm` 10 或更高版本。DSH 的插件安装会把 `add` 转发给 pnpm。
-- 没有全局 pnpm 时，可以在仓库根目录准备本地副本：
+- 没有 pnpm 时，任选一种：
+
+```bash
+npm install -g pnpm@10
+```
+
+```bash
+corepack enable
+corepack prepare pnpm@10 --activate
+```
+
+- 如果不安装全局 pnpm，也可以在克隆后的仓库根目录准备本地副本：
 
 ```bash
 npm install --prefix .tools pnpm@10
 export PATH="$PWD/.tools/node_modules/.bin:$PATH"
 ```
+
+本地副本只用于本地目录安装；从 GitHub 安装不需要克隆本仓库，只需要可用的 pnpm。
 
 ## Tailscale 按系统准备
 
@@ -226,15 +239,17 @@ github:TDC-TangChaoBanLi/dsh_mobile_plugin
 
 Desktop 使用自己的 profile，不要用 `--profile web` 安装。安装后重启 Desktop。
 
-### 方式一：从本地目录安装
+### 方式一：从本地目录安装（需要克隆）
 
 ```bash
+git clone --recurse-submodules https://github.com/TDC-TangChaoBanLi/dsh_mobile_web.git
+cd dsh_mobile_web
 dsh plugin --profile web add "$PWD/plugins/dsh-mobile-remote"
 ```
 
 这会把子模块目录以链接方式加入 `web` profile。之后在子模块里修改代码，重启 DSH 即可生效，不需要重新安装。
 
-### 方式二：从 GitHub 仓库安装
+### 方式二：从 GitHub 仓库安装（不需要克隆）
 
 DSH 的插件管理器支持 pnpm 的 Git 地址，可以直接从 GitHub 安装。使用插件仓库，不要使用总仓库：
 
