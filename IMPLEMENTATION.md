@@ -20,6 +20,7 @@
 - Settings 页面：环境、接入、实例、helper、自启、凭证、清理、二维码。
 - trusted-host：通过 `configEditor` 自动写入 profile；支持关闭和手动降级。
 - 插件手动模式：看不到 Tailscale 的环境可以填写公网主机、helper HTTPS 端口和实例 HTTPS 端口；插件不调用 Tailscale，用这些值生成永久入口、直达链接和二维码。需在外部手动配置实例和 helper 两条 Serve 规则。
+- Tailscale 控制台提示：插件设置页新增配置卡片，给出控制台、DNS、Machines 和 Access controls 的直达链接，以及 MagicDNS、HTTPS 证书、DNS 名称和 ACL 的分步说明；安装文档同步补充。
 - Linux systemd 用户单元自启；其他平台给出手动说明。
 - Android App：加密存储、扫码配对、仪表盘、WebView 访问、设置、通知。
 - WebView 兼容性：打开前检查系统 WebView 版本；页面空白时展示版本、地址和控制台错误；始终提供“在浏览器中打开”兜底。
@@ -29,16 +30,19 @@
 - 文档预览双指缩放：只在 `[data-document-zoom-scrollport]` 内接管双指手势，换算成 Ctrl + 滚轮事件交给 DSH 自带的文档缩放；页面本身不缩放。
 - 加载体验：WebView 加载层和 WebView 底色使用当前 Material 主题，跟随系统深浅色；不再固定为深色。
 - App 内下载：捕获 DSH 的 `blob:`/`data:` 下载动作，按 256 KiB 分块经 JavaScript 接口交给 Android；Android 10 及以上写入 `MediaStore.Downloads`，Android 8/9 使用公共下载目录或应用外部目录。支持文件名清洗、重名编号、1 GB 上限和同时 4 个下载。
-- 终端触摸滚动：只在右侧边栏的 `.xterm` 区域接管单指纵向滑动，换算成滚轮事件交给 xterm 自己的滚动容器；不改变终端输入、聚焦和双指手势。
+- 终端触摸滚动：只在右侧边栏的 `.xterm` 区域接管单指纵向滑动，换算成滚轮事件交给 xterm 自己的滚动容器；手指下滑看更早输出；不改变终端输入、聚焦和双指手势。
 - 整屏对话框兜底：检查 `body` 下包含 `role="dialog"` 的整屏容器，宽或高接近 0 时用窗口像素尺寸固定到视口，修复设置页等点击后不可见的问题。
 - 设备状态刷新：仪表盘进入页面、App 回到前台和每个自动刷新周期都会拉取机器/实例状态；刷新标记在取消或异常时也会复位。实例离线视为正常状态，不发送通知；仪表盘不再重复显示连接提示卡片。
 - 系统返回键：左右侧边栏 → 聊天界面；聊天界面 → 退到后台并回到桌面，保留 WebView；DSH 页面内的弹窗先用 Escape 关闭。
-- 实例页顶栏压缩为 48dp，浏览器入口改为图标。
+- 实例页顶栏压缩为 48dp，浏览器入口改为图标；标题同时显示实例名和远程短主机名。
 - 首屏体验：显式使用 WebView HTTP 缓存（DSH 资源仍按 ETag 重新校验）；加载期间显示深色加载层，并等待 DSH 启动页消失后才显示 WebView，避免露出浅色启动页。
 - Windows Desktop 支持：插件支持 `tailscaleBin` 配置和 `DSH_MOBILE_TAILSCALE_BIN` 环境变量；helper 启动时设置 `ELECTRON_RUN_AS_NODE=1`，适配 Electron。
 - 进程级 SSE 长连接：前台界面与后台前台服务共用，同一事件按 id 去重、游标持久化、断线按游标补发。
 - 后台及时通知：App 退到后台时启动 `specialUse` 前台服务，常驻一条低优先级通知，避免进程被冻结；120 秒无心跳主动重连；设置页提供忽略电池优化入口和启动失败原因。
 - WorkManager 每 15 分钟轮询 `/v1/events`，作为前台服务无法运行时的兜底。
+- 等待用户处理：插件从 DSH 会话事件识别 `ask_user_question`、`exit_plan_mode` 和 `approval/asked`，写入 `session.waiting`；App 按问题、计划、授权显示不同通知，可在设置里单独关闭。
+- 通知深链：点击通知时等本地状态加载完成、NavHost 挂上导航图后再跳转；冷启动时不会再在导航图未就绪时调用导航而闪退。
+- 实例页缓存：离开实例页时把 WebView 暂停后放入最近最少使用缓存，返回时直接复用，不再重新加载；容量可在设置页选择 0–4 个，默认 2 个。
 - 插件单元测试、App JVM 单元测试、release 签名脚本。
 
 ## 数据结构
@@ -46,7 +50,7 @@
 - `config.json`：机器 id、配对密钥、名称、默认实例、端口、helper 设置。
 - `instances/<id>.json`：每个 DSH 进程的心跳、端口、token URL、会话指标。
 - `serve.json`：本插件拥有的 Serve 映射。
-- `events.jsonl`：`session.completed`、`session.anomaly`、`instance.online|offline`、`helper.started`。
+- `events.jsonl`：`session.completed`、`session.anomaly`、`session.waiting`、`instance.online|offline`、`helper.started`。
 - helper API v1：`/healthz`、`/v1/status`、`/v1/events`、`/v1/stream`、`/v1/instances/:id/token`、`/p/<secret>/[i/:id]`。
 - App 加密状态：machines、settings、cursors、instancePrefs、notifiedIds；token 不持久化。
 
@@ -54,22 +58,27 @@
 
 | 项 | 状态 |
 | --- | --- |
-| 插件 `node --test` | 本次通过（42 项） |
+| 插件 `node --test` | 本次通过（46 项） |
 | 插件隔离 DSH 启动 | 既有记录，本次未复验（临时 `DSH_HOME`，端口 3901；客户端模块出现在 boot manifest；API 200） |
 | 从 GitHub 安装 | 本次通过（临时 profile，不带提交号，安装默认分支；bundle 出现在 `--dump-config`） |
 | 真实 Tailscale 探测 | 既有记录，本次未复验（Running、tailnet 域名可读；helper 443 / 实例 8443） |
 | 真实 Serve 写入 | 既有记录，本次未复验（helper 443、实例 8443，规则已生效） |
 | 自动 trusted-host 写入 | 既有记录，本次未复验（可信 Host 返回 401、非法 Host 返回 403） |
 | 宿主 DSH 与容器 DSH 隔离 | 既有记录，本次未复验（只读检查；容器 PID 与端口未变化） |
-| App `./kotlin test` | 本次通过（31 项 JVM 单测） |
+| App `./kotlin test` | 本次通过（44 项 JVM 单测） |
 | App `./kotlin build` | 本次通过（debug 与 release） |
-| App release 构建与签名 | 本次通过（0.2.2 / versionCode 13；CN=DSH Mobile，包名 `com.dshmobile.app`，专用 keystore） |
+| App release 构建与签名 | 本次通过（0.2.6 / versionCode 17；CN=DSH Mobile，包名 `com.dshmobile.app`，专用 keystore） |
 | 真机 WebView 打开实例 | 既有记录（Honor Android 16 真机，WebView 158；0.1.7 页面正常渲染）；0.1.9 的加载层主题、设备刷新和 0.1.8 的弹层/双指缩放未在真机复验 |
 | 弹层与视口修正 | 未在真机复验；注入脚本已在桌面 Chromium 上通过样式表改写、菜单打开和锚点探针测试 |
 | 文档预览双指缩放 | 未在真机复验；注入脚本已在桌面 Chromium 上用模拟双指事件验证会派发 Ctrl + 滚轮 |
 | App 内 blob 下载桥 | 页面侧拦截、分块和字节还原已在桌面 Chromium + 模拟 Android 接口验证；MediaStore、存储权限和真机落盘未复验 |
 | 终端触摸滚动 | 注入脚本已在桌面 Chromium 上用合成触摸事件验证会派发正确方向的滚轮事件；真机 xterm 滚动手感未复验 |
 | 整屏对话框兜底 | 注入脚本已在桌面 Chromium 上验证 0×0 容器会恢复为视口尺寸，正常容器不被修改；真机设置页未复验 |
+| 等待用户处理通知 | 插件映射与 App 过滤通过单测；未在真实 DSH 会话中复验提问、计划审阅和授权等待 |
+| 通知点击深链 | 结构性修复并通过编译；未在真机复验冷启动、后台和已打开三种点击场景 |
+| 实例页后台缓存 | LRU 淘汰 4 项单测通过；WebView 复用、页面状态保持和电池影响未真机验证 |
+| Tailscale 控制台提示 | 插件页面通过 JS 语法检查；未在真实 DSH 页面点击外链和复制按钮 |
+| 实例页主机名标题 | 6 项 JVM 单测通过；未在真机复验顶栏显示与截断 |
 | 真机相机 / 通知 / 后台行为 | 未验证（前台服务与通知链路仅通过编译和 JVM 单测） |
 | 真机系统返回键 | 本次通过（左右侧边栏返回聊天，聊天界面退到后台并保留页面） |
 | 真机紧凑顶栏与浏览器图标 | 本次通过（48dp 顶栏，浏览器入口为图标） |
@@ -78,7 +87,7 @@
 ## 交付产物
 
 - 插件：`plugins/dsh-mobile-remote/`（submodule；可本地 link 安装，也可从 GitHub 固定提交安装）。
-- 签名 APK：`dist/DSHMobile-0.2.2-release.apk` 和 `.sha256`；keystore 在 `android/keystore/`（别名 `dshmobile`，已被 gitignore）。
+- 签名 APK：`dist/DSHMobile-0.2.6-release.apk` 和 `.sha256`；keystore 在 `android/keystore/`（别名 `dshmobile`，已被 gitignore）。
 - 脚本：`tools/sign-android.sh`、`tools/verify-plugin.sh`、`tools/test-profile.sh`。
 - 文档：根目录 `README.md`、`docs/`、本文件，以及插件子仓库的 `docs/DETAIL.md`。
 
@@ -90,6 +99,8 @@
 - 相机权限、通知点击、国产 ROM 后台行为尚未在真机上验证；WebView 打开实例已在 Honor Android 16 真机（WebView 158）上验证。
 - 0.2.1 的终端触摸滚动和整屏对话框兜底、0.2.0 的 blob 下载落盘、0.1.9 的加载层主题和设备状态刷新，以及 0.1.8 的视口单位修正、下拉菜单、工作区选择窗口和文档预览双指缩放尚未在真机上复验；真实 WebView 的视口单位是否被计算成 0、以及锚点探测结果需要装机确认。
 - 后台及时通知依赖系统允许前台服务运行并忽略电池优化；国产 ROM 还需要用户手动允许自启动和后台运行。前台服务、通知点击和 Doze 行为尚未在真机上验证。
+- 实例页缓存只在同一个 Activity 和进程内有效；旋转屏幕、系统销毁 Activity 或进程被回收后会重新加载。缓存数量越多占用内存越多，报错页面不会进入缓存。
+- 等待用户处理的通知依赖 DSH 当前的会话事件名和 `approval/asked` 行为；DSH 升级后需要复核 `ask_user_question`、`exit_plan_mode`、`approval/asked` 是否仍然存在。
 - App 内下载已覆盖 DSH 已有的 `blob:` 下载动作；文本预览工具栏没有新增可见下载按钮，图片/PDF/视频预览是否都有下载入口仍需真机确认。Android 8/9 的存储权限、MediaStore 落盘和大文件下载尚未真机复验。
 - Windows DSH Desktop 的插件安装、`tailscaleBin` 探测和 Electron helper 启动未在真实 Desktop 环境中验证；需要按文档在 Windows 上确认。
 - 永久链接依赖 helper 端口、配对密钥和 tailnet 域名；任一变化都需要重新扫码。

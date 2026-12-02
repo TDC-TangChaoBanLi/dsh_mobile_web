@@ -139,7 +139,7 @@ id = H(profile ‖ 0x00 ‖ realpath(cwd))[0, 12]
 config.json         机器 id、配对密钥、名称、端口、实例名称、心跳设置
 instances/<id>.json 每个 DSH 进程的心跳、端口、token URL、会话指标
 serve.json          本插件拥有的 Serve 映射
-events.jsonl        会话完成/异常、实例上下线、helper 启动等事件
+events.jsonl        会话完成/异常/等待用户、实例上下线、helper 启动等事件
 helper.json         helper 进程号、回环端口、版本、启动时间
 helper.log          helper 日志
 autostart.json      自启记录
@@ -154,12 +154,15 @@ locks/              跨进程文件锁
 
 - `session.completed`：一次会话正常结束。
 - `session.anomaly`：会话异常结束。
+- `session.waiting`：会话暂停等待用户处理，`reason` 为 `question`（回答问题）、`plan`（审阅计划）或 `approval`（授权确认）。
 - `instance.online` / `instance.offline`：实例上下线。
 - `helper.started`：helper 启动。
 
 通知开启且 App 在前台或后台服务运行时，App 进程内为每台机器保持一条 SSE 订阅（代码中的 `EventStream`），前台界面和后台服务共用这一份订阅。事件按 id 去重，事件游标持久化，重连时从游标之后补发，避免重复通知和漏通知。
 
 App 退到后台时启动前台服务（`NotificationWatchService`，Android 14 起类型为 `specialUse`），通知栏显示一条低优先级常驻通知。这个服务不改变事件处理逻辑，只防止 App 进程被系统冻结。helper 每 15 秒发送一次 SSE 心跳，客户端 120 秒收不到任何数据就主动重连。
+
+App 对 `session.waiting` 按原因显示不同标题，并可在设置中单独关闭“等待你处理时提醒”。授权等待只在会话的 approval policy 为 `ask` 时出现；`never` 会直接拒绝请求，不产生等待。
 
 WorkManager 每 15 分钟轮询一次 `/v1/events`，作为前台服务无法运行时的兜底。周期任务的最小间隔由系统决定，而且会被 Doze 和 App Standby 继续延迟，所以它的延迟不能用来判断通知链路是否正常。
 

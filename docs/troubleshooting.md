@@ -112,7 +112,7 @@ App 0.1.8 起，右侧边栏里的图片、PDF 等文档预览可以直接双指
 
 xterm.js 用自定义滚动容器和滚轮事件滚动历史，Android WebView 不会把单指上下滑动自动变成滚轮事件。0.2.1 起，App 只在终端区域接管单指纵向滑动，把位移换算成滚轮事件交给 xterm 自己的滚动容器：
 
-- 单指上下滑动查看历史；
+- 单指上下滑动查看历史：手指下滑看更早的输出，手指上滑看更晚的输出；
 - 点击仍然聚焦终端，双指手势仍然用于文档缩放；
 - 如果终端运行的是全屏程序（alternate screen），本来就没有历史可滚，滑动可能被 xterm 转成方向键，这是正常行为；
 - 横向滑动不会触发滚动。
@@ -255,18 +255,22 @@ dsh --profile web --trusted-host <tailnet-host>
 
 处理：
 
-1. 在 Tailscale 管理后台确认已启用 HTTPS 证书。
-2. 在宿主机执行：
+1. 打开 Tailscale 控制台的 DNS 页面 <https://login.tailscale.com/admin/dns>：
+   - 确认 **MagicDNS** 已开启；
+   - 在 **HTTPS Certificates** 区域点 **Enable HTTPS** 并确认；
+   - 如果按钮不可用，先完成 MagicDNS，等几秒再刷新。
+2. 打开 <https://login.tailscale.com/admin/machines>，确认运行 DSH 的机器在线，并记下它的 **DNS name**；证书必须用这个名称签发。
+3. 在宿主机执行：
 
 ```bash
 tailscale cert <tailnet-host>
 tailscale serve status
 ```
 
-3. 用手机浏览器打开 `https://<tailnet-host>`，确认浏览器也不报证书错误。
-4. 检查手机系统时间是否正确。
-5. 某些厂商 WebView 不读取用户安装的 CA；Tailscale 使用公开可信证书，通常不需要手动安装 CA。
-6. 浏览器能打开但 WebView 不能时，优先更新 WebView，或直接用浏览器。
+4. 用手机浏览器打开 `https://<tailnet-host>`，确认浏览器也不报证书错误。
+5. 检查手机系统时间是否正确。
+6. 某些厂商 WebView 不读取用户安装的 CA；Tailscale 使用公开可信证书，通常不需要手动安装 CA。
+7. 浏览器能打开但 WebView 不能时，优先更新 WebView，或直接用浏览器。
 
 ## helper 不可达
 
@@ -310,7 +314,7 @@ tailscale serve status
 - WSL：插件在 WSL 内找不到 `tailscale`，或者 Tailscale 只安装在 Windows。请在 WSL 内安装 Linux 版 Tailscale，或把 DSH 放到 Windows 上运行。
 - 目标端口被别的 Serve 规则占用；插件会自动换端口，不会覆盖别人的规则。
 - DSH 的 `3080` 被占用：DSH 不会自动换端口，启动会失败。用 `--port 0` 让系统分配空闲端口，或显式指定一个空闲端口；插件会读取实际端口并更新 Serve 目标。
-- 端口被 Tailscale 拒绝；插件会尝试下一个候选端口，超过次数后报告失败。
+- 端口被 Tailscale 拒绝；插件会尝试下一个候选端口，超过次数后报告失败。先确认控制台 DNS 页面已启用 MagicDNS 和 HTTPS 证书（<https://login.tailscale.com/admin/dns>）。
 - 手动执行过 `tailscale serve reset`，把插件规则清掉了；在插件页面点“刷新”或重启 DSH 重新对账。
 
 不要用 `tailscale serve reset` 清理本项目；插件页面提供“清理”操作，只删除自己拥有的规则。
@@ -327,10 +331,42 @@ tailscale serve status
 6. 极长时间息屏会进入 Doze，系统可能暂停网络；恢复后 App 会从事件游标继续补发，不会丢事件。
 7. 如果设置页显示“系统不允许在后台启动通知服务”，先回到 App 前台再退到后台重试；仍然失败时检查系统的后台启动限制。
 
+会话等待你处理时也会提醒，包括三种情况：
+
+- 模型调用 `ask_user_question` 提问；
+- 计划模式下调用 `exit_plan_mode` 提交计划审阅；
+- 会话的 approval policy 为 `ask`，工具正在等待授权。
+
+如果这些提醒没有出现，先确认设置页的“等待你处理时提醒”开关已打开。授权等待还取决于会话的 approval policy：`never` 时 DSH 会直接拒绝请求，不会产生等待，也不会有通知。计划模式下只是输出计划文本、没有调用 `exit_plan_mode` 时，同样不会产生等待事件。
+
 WorkManager 只是兜底：它的周期任务最小间隔是 15 分钟，而且会被系统继续延迟。如果大约每十几分钟才收到一次通知，说明兜底在工作，实时链路没有生效。
+
+## 从实例返回后再进入仍重新加载
+
+0.2.5 起，离开实例页时 App 会把 WebView 暂停后保留在后台，再次进入直接恢复，不再重新加载。如果仍然重新加载，依次检查：
+
+1. 打开 App 的 **设置 → 访问 → 保留后台页面**，确认不是“0 个页面”。
+2. 旋转屏幕、系统重建 Activity 或 App 进程被回收后，缓存会清空，这是正常的；返回实例会重新加载。
+3. 手机内存紧张时系统可能回收后台页面；可以适当减少保留数量。
+4. 上次页面本身报错（HTTP 403/5xx、TLS 证书失败、空白或渲染进程退出）时不会缓存，修好错误后再进入即可。
+5. 清除全部数据或移除机器会销毁对应缓存。
+6. DSH 或宿主机重启后，缓存页面里的连接可能已经失效；点实例页顶栏的刷新按钮重新取 token 即可，其他后台页面不受影响。
+
+## 点击通知后 App 不打开或闪退
+
+0.2.4 修复了冷启动时的深链导航问题：App 从通知启动时还在读取本地加密状态，导航图尚未挂载，旧版本会提前跳转并抛异常，表现为点击通知后 App 直接退出。
+
+如果升级到 0.2.4 后仍然出现：
+
+1. 确认系统通知权限和电池优化设置正常，先手动打开 App 一次，再退到后台点通知测试。
+2. 用数据线连接手机，执行 `adb logcat -c`，再点一次通知，然后执行 `adb logcat | grep -E "AndroidRuntime|FATAL EXCEPTION"` 抓取崩溃堆栈。
+3. 如果日志里出现导航相关异常，记录 App 版本、手机型号和日志后再反馈。
 
 ## App 连不上机器
 
+- 打开 <https://login.tailscale.com/admin/dns>，确认 MagicDNS 和 HTTPS Certificates 都已开启。
+- 打开 <https://login.tailscale.com/admin/machines>，确认运行 DSH 的机器在线且密钥没有过期。
+- 如果自定义过访问控制，在 <https://login.tailscale.com/admin/acls> 确认手机可以访问这台机器和实际使用的 Serve 端口；默认 allow all 不需要修改。
 - 手机 Tailscale 是否已连接，且登录同一账号。
 - 是否把 DSH Mobile 排除在 Tailscale 的按应用代理之外。Android 的 Tailscale 可以按应用分流，App 必须在允许列表内。
 - 手机是否能打开 `https://<tailnet-host>`；打不开时先解决网络，不要先改 App。

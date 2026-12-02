@@ -1,146 +1,60 @@
 # 安装与配置
 
-## 前置条件
+本页面向普通用户，按顺序完成电脑、手机和通知的配置。源码克隆、构建签名、容器和手动 Serve 等高级内容见 [开发与高级部署](development.md)。
 
-宿主机：
+## 整体流程
 
-- 已安装 DSH，版本在插件 `engines.dsh` 范围内（当前为 `>=0.2.2-rc.5 <0.3.0`）。
-- 已安装 Node.js 22 或更高版本。
-- 已安装 Tailscale，并登录到与手机相同的 tailnet。
-- 在 Tailscale 管理后台启用 MagicDNS 和 HTTPS 证书。
-- 已按下面的“Tailscale 按系统准备”完成对应系统的授权。
+1. 电脑安装 Tailscale，登录与手机相同的账号。
+2. 在 Tailscale 控制台开启 MagicDNS 和 HTTPS 证书。
+3. 给 DSH 安装 DSH Mobile 插件。
+4. 打开 DSH 的 **Settings → DSH 移动端**，确认没有红色错误。
+5. 手机安装 Tailscale 和 DSH Mobile，扫描 DSH 设置里的二维码配对。
+6. 设置手机和 App 的电池优化、通知权限，保证后台能收到通知。
 
-手机：
+## 一、电脑安装 Tailscale
 
-- Android 8.0（API 26）或更高版本。
-- 已安装 Tailscale 并登录同一账号。
-- 手机浏览器可以打开 `https://<tailnet-host>`；如果浏览器也打不开，先解决 Tailscale 或证书问题，不要先怀疑 App。
-- 需要 App 在后台及时通知时，允许 DSH Mobile 忽略电池优化；国产系统还需要允许自启动和后台运行。
+### Windows 桌面版
 
-辅助工具：
-
-- `pnpm` 10 或更高版本。DSH 的插件安装会把 `add` 转发给 pnpm。
-- 没有 pnpm 时，任选一种：
-
-```bash
-npm install -g pnpm@10
-```
-
-```bash
-corepack enable
-corepack prepare pnpm@10 --activate
-```
-
-- 如果不安装全局 pnpm，也可以在克隆后的仓库根目录准备本地副本：
-
-```bash
-npm install --prefix .tools pnpm@10
-export PATH="$PWD/.tools/node_modules/.bin:$PATH"
-```
-
-本地副本只用于本地目录安装；从 GitHub 安装不需要克隆本仓库，只需要可用的 pnpm。
-
-DSH 的插件管理器从 DSH 进程的环境里调用 `pnpm`，不是从你当前终端调用。只在某个终端里临时设置的 PATH 对已经运行或从桌面图标启动的 DSH 不生效；Desktop 和 `dsh web` 都建议安装全局 pnpm。
-
-## Tailscale 按系统准备
-
-插件通过调用 `tailscale serve` 写入映射。不同系统的准备方式不同：
-
-| 系统 | 一次性准备 | 之后运行 Serve 的身份 |
-| --- | --- | --- |
-| Linux | `sudo tailscale set --operator=$USER` | 当前用户 |
-| Windows | 不需要 `--operator`；先按普通用户运行，权限不足时用管理员 PowerShell | 普通用户（失败时管理员） |
-| macOS（开源版） | 无 `--operator`；直接 `sudo tailscale serve` | root |
-| macOS（App Store 版） | 直接运行 | 当前用户 |
+1. 打开 <https://tailscale.com/download/windows>，下载并安装 Tailscale。
+2. 安装完成后在系统托盘打开 Tailscale，点登录；浏览器会打开 Tailscale 登录页。
+3. 用你准备在手机上使用的同一个账号登录。
+4. 托盘里的 Tailscale 显示 **Connected** 即可。
 
 ### Linux
 
-执行一次：
+1. 打开 <https://tailscale.com/download/linux> 查看发行版说明。大多数发行版可以直接用官方脚本安装：
+
+```bash
+curl -fsSL https://tailscale.com/install.sh | sh
+```
+
+2. 登录并连接：
+
+```bash
+sudo tailscale up
+```
+
+终端会给出一个登录链接，点开后用与手机相同的 Tailscale 账号登录。
+
+3. 允许当前用户操作 Serve（插件写规则需要）：
 
 ```bash
 sudo tailscale set --operator=$USER
 ```
 
-没有这一步时，插件可以探测状态，但写入 Serve 规则会被 Tailscale 拒绝。授权后，当前用户可以直接运行 `tailscale serve`，插件也能正常调用。
+4. 确认状态：
 
-### Windows
-
-Windows 不需要 `tailscale set --operator`，这个命令是 Linux 上用于开放本地 socket 权限的。
-
-**先按普通用户运行。** Windows 上 `tailscale serve` 能否由普通用户写入，取决于 Tailscale 版本和安装方式。Tailscale 1.104.7 的普通 PowerShell 可以执行 `tailscale serve --bg` 和 `serve off`；旧版本或特殊安装方式可能要求管理员。插件页面报 `tailscale-permission` 时再改用管理员方式。
-
-#### DSH Desktop
-
-1. 从开始菜单或托盘正常启动 DSH Desktop，不要默认以管理员身份运行整个 Desktop。
-2. 在 **Plugins → Add plugin** 中安装插件，不要用 `--profile web`。
-3. 打开 **Settings → DSH 移动端**，让插件尝试写 Serve 规则。
-4. 如果提示权限不足：
-   - 关闭 DSH Desktop；
-   - 以管理员身份打开 PowerShell，手动执行下面的 Serve 命令；
-   - 再以普通用户启动 DSH Desktop，插件会检测并复用目标匹配的规则。
-
-手动 Serve 命令需要替换成插件页面显示的端口：
-
-```powershell
-& "C:\Program Files\Tailscale\tailscale.exe" serve --bg --https=8443 http://127.0.0.1:<DSH 端口>
-& "C:\Program Files\Tailscale\tailscale.exe" serve --bg --https=443 http://127.0.0.1:<helper 回环端口>
+```bash
+tailscale status
 ```
 
-如果 443 已被占用，使用插件页面显示的 helper HTTPS 端口。插件只删除自己记录的规则，不会覆盖外部规则。
-
-#### DSH Web
-
-可以在普通 PowerShell 中启动 `dsh web`。如果写 Serve 规则时报 `access denied`，改用管理员 PowerShell 启动，或者按上面的方式手动添加规则。
-
-#### Tailscale 路径
-
-插件会按以下顺序查找 `tailscale.exe`：
-
-1. 插件配置 `tailscaleBin`；
-2. 环境变量 `DSH_MOBILE_TAILSCALE_BIN`；
-3. `PATH`；
-4. `C:\Program Files\Tailscale\tailscale.exe` 和 `C:\Program Files (x86)\Tailscale\tailscale.exe`。
-
-Tailscale 装在其它目录（例如 `D:\Softwares\Tailscale\tailscale.exe`）时，插件会报告 `tailscale-missing`。任选一种方式：
-
-- 设置用户环境变量，然后**完全退出并重新启动 DSH Desktop**：
-
-```powershell
-[Environment]::SetEnvironmentVariable(
-  'DSH_MOBILE_TAILSCALE_BIN',
-  'D:\Softwares\Tailscale\tailscale.exe',
-  'User'
-)
-```
-
-- 在 **Settings → DSH 移动端 → 环境** 卡片的“Tailscale 路径”输入框中填写完整路径并保存。这个值保存在插件状态里，不需要改 profile。
-
-也可以在插件行配置：
-
-```yaml
-- id: dsh-mobile-remote
-  name: dsh-mobile-remote
-  config:
-    tailscaleBin: 'D:\Softwares\Tailscale\tailscale.exe'
-```
-
-优先级为：插件页面的路径 > 插件行 `tailscaleBin` > `DSH_MOBILE_TAILSCALE_BIN` > `PATH` > 标准安装目录。插件页面的环境卡片会显示实际使用的路径和错误原因。
-
-#### Desktop 的 helper
-
-DSH Desktop 运行在 Electron 下。插件拉起 helper 时会设置 `ELECTRON_RUN_AS_NODE=1`，让 Desktop 的可执行文件以 Node 方式运行 helper。普通 `dsh web` 会忽略这个变量，行为不变。
-
-如果 helper 卡片显示启动失败，先看 `helper.log` 和页面上的错误；Electron 的 fuses 被裁剪得较严格时，可能需要在同一环境里用 Node 手动启动 helper，或改用 `dsh web` 运行 DSH。
+看到 `Running` 或 `Connected` 即可。
 
 ### WSL
 
-插件在 **DSH 所在的环境**里执行 `tailscale` 命令，不会自动跨到 Windows 调用 `tailscale.exe`。因此分两种情况。
+插件在 **DSH 所在的环境**里执行 `tailscale`。DSH 在 WSL，就要在 WSL 里安装 Tailscale。
 
-#### 方案 A：在 WSL 内安装 Tailscale（推荐）
-
-这是功能完整的方式：插件能自动探测 tailnet、写 Serve、生成永久入口和二维码。
-
-在 **WSL 终端**执行：
+1. 在 **WSL 终端**执行与 Linux 相同的命令：
 
 ```bash
 curl -fsSL https://tailscale.com/install.sh | sh
@@ -149,402 +63,207 @@ sudo tailscale set --operator=$USER
 tailscale status
 ```
 
-确认 `tailscale status` 显示 `Running` 后，重启 WSL 里的 `dsh web`。插件会把 WSL 这个节点发布到 tailnet；手机访问的是 WSL 节点的主机名，而不是 Windows 节点的主机名。
+2. 如果 `tailscale up` 提示 tailscaled 没有运行，先按提示启动 tailscaled；如果 WSL 没启用 systemd，启用后重试。
+3. 确认 `tailscale status` 显示 `Running` 或 `Connected`。
+4. 如果 Tailscale 只装在 Windows、WSL 里没有，插件会提示找不到 Tailscale。普通用户建议直接用 Windows 桌面版 DSH；高级的手动 Serve 方案见 [开发与高级部署](development.md#wsl)。
+5. 同一台电脑同时出现 Windows 和 WSL 两个 Tailscale 节点是正常的；手机访问的是 WSL 节点。
 
-同一台 Windows 机器上可以同时存在 Windows 和 WSL 两个 tailnet 节点，这是正常的。只要手机能访问 WSL 节点即可。
+三个系统安装完成后，都继续第二步配置 Tailscale 控制台。
 
-#### 方案 B：只用 Windows 上的 Tailscale，手动 Serve（仅浏览器临时访问）
+## 二、配置 Tailscale 控制台
 
-如果 WSL 内不能安装或登录 Tailscale，可以让 Windows 上的 Tailscale Serve 代理到 WSL 的 DSH 端口。这个方式需要手动维护，**没有**自动永久入口、App 扫码配对和通知：插件在 WSL 内执行，看不到 Windows 的 `tailscaled`，也不会替 Windows 写 Serve 规则。
+MagicDNS 和 HTTPS 证书都在 Tailscale 控制台配置。注意这两项都在 **DNS** 页面，不在 **Settings** 页面。
 
-同时运行 Windows DSH Desktop 时，Windows 自身通常已经占用 3080；WSL 里的 `dsh web` 请改用 3081 等不同端口。否则 Windows 的 `127.0.0.1:3080` 是 Windows DSH，不是 WSL。
-
-插件 0.2.0 起提供手动模式：在插件页面填写公网主机名、helper HTTPS 端口和当前实例 HTTPS 端口，插件会用这些值生成永久入口、直达链接和二维码，不再要求 WSL 内能执行 `tailscale`。手动模式仍然需要你在 Windows 上同时配置**实例和 helper 两条** Serve 规则；只配置实例端口时二维码会生成，但 App 配对会失败。
-
-1. 在 **WSL 终端**用一个固定端口启动 DSH，并把 Windows 节点的主机名加入 trusted-host：
-
-```bash
-dsh --profile web --port 3080 --trusted-host <windows-tailnet-host>
-```
-
-`<windows-tailnet-host>` 是 Windows 节点在 Tailscale 中的完整域名，例如 `xxx.tailxxxx.ts.net`。
-
-2. 在 **Windows PowerShell** 中确认 Windows 能访问 WSL 的端口：
-
-```powershell
-curl.exe -s -o NUL -w "%{http_code}`n" http://127.0.0.1:3080/
-```
-
-返回 `401` 说明 Windows 已经能连到 WSL 里的 DSH。返回 `000` 时，先查 WSL 的地址：
-
-```powershell
-wsl hostname -I
-```
-
-然后把下面命令里的 `127.0.0.1` 换成 WSL 的 IP。WSL 的 IP 在重启后可能变化；需要稳定地址时，优先使用方案 A。
-
-3. 在 **Windows PowerShell** 中添加 Serve（普通用户失败时用管理员 PowerShell）：
-
-```powershell
-& "C:\Program Files\Tailscale\tailscale.exe" serve --bg --https=8443 http://127.0.0.1:3080
-```
-
-4. 在手机浏览器打开：
-
-```text
-https://<windows-tailnet-host>:8443/
-```
-
-不带 token 时会看到 `401`。要进入 DSH，使用 WSL 中 `dsh web` 启动日志打印的 token URL，把主机和端口替换成 Windows 的 tailnet 地址：
-
-```text
-http://127.0.0.1:3080/?token=<token>
-  -> https://<windows-tailnet-host>:8443/?token=<token>
-```
-
-DSH 重启后 token 会变化，需要重新复制。这个模式没有永久入口，因为插件在 WSL 里看不到 Windows 的 Tailscale，无法生成实例的 `accessUrl` 和二维码。
-
-5. 清理手动规则：
-
-```powershell
-& "C:\Program Files\Tailscale\tailscale.exe" serve --https=8443 off
-```
-
-需要 App 扫码、永久入口、helper 通知时，使用方案 A，或者把 DSH 放到 Windows 上运行。
-
-### 容器（Docker / Podman，Linux 宿主机）
-
-当 DSH 跑在 Ubuntu 容器里、Tailscale 跑在 Fedora 宿主机上时，插件在容器内默认找不到
-`tailscale`，也无法操作宿主机的 Serve。推荐让容器**共享宿主机网络**，并把宿主机的
-Tailscale 控制 socket 和 CLI 挂进容器；这样容器里的插件仍然是在操作宿主机的
-Tailscale，但两边的 DSH、helper 和 Serve 规则各自独立。
-
-#### 推荐方式：host 网络 + Tailscale socket
-
-在 Fedora 宿主机确认 socket：
-
-```bash
-ls -l /var/run/tailscale/tailscaled.sock
-tailscale status
-```
-
-Tailscale 的官方 CLI 是静态 Go 二进制，可以直接从宿主机挂进 Ubuntu 容器，不需要在
-容器里再启动一个 `tailscaled`。以 rootful Podman 为例：
-
-```bash
-sudo podman run -d --name dsh-ubuntu \
-  --network host \
-  --security-opt label=disable \
-  -v /var/run/tailscale/tailscaled.sock:/var/run/tailscale/tailscaled.sock \
-  -v /usr/bin/tailscale:/usr/local/bin/tailscale:ro \
-  -v dsh-ubuntu-home:/root \
-  ubuntu:24.04
-```
-
-Docker 把 `podman` 换成 `docker` 即可。几个关键点：
-
-- `--network host` 让容器里的 DSH 和 helper 直接监听宿主机回环地址，Tailscale Serve 的
-  `http://127.0.0.1:<端口>` 才能到达容器；
-- `--security-opt label=disable` 用于绕过 Fedora SELinux 对挂载 Unix socket 的限制；
-  容器只应运行可信镜像；
-- 如果宿主机 socket 不在标准路径，先 `readlink -f` 找到实际路径再挂载；
-- 容器以 root 运行时最容易通过 Tailscale 的操作员检查。rootless Podman 需要额外处理
-  UID 映射和 operator，遇到 `tailscale status` 权限错误时改用 rootful 运行。
-
-进入容器确认：
-
-```bash
-tailscale status
-tailscale serve status
-```
-
-能看到宿主机的 tailnet 和现有 Serve 规则，就说明 socket 已经接通。
-
-#### 两个 DSH 使用不同端口
-
-host 网络下宿主机和容器共用同一套端口，不能让两个 DSH 都占 3080：
-
-```bash
-# 宿主机
-dsh --profile web --port 3080 --no-open
-
-# 容器内
-dsh --profile web --port 3081 --no-open
-```
-
-两个 DSH 各自使用自己的 `HOME` 和 profile；不要把宿主机的 `~/.dsh` 或
-`~/.dsh-mobile-remote` 挂进容器，否则实例状态和配对密钥会互相覆盖。
-
-两边都安装插件：
-
-```bash
-dsh plugin --profile web add "github:TDC-TangChaoBanLi/dsh_mobile_plugin"
-```
-
-插件会分别写自己的 profile 的 `connection.trustedHosts`，并各自启动 helper。两个插件
-看到的是同一个 Tailscale Serve 列表，分配 HTTPS 端口时会避开已经占用的端口：
-
-- 宿主机现有 helper 443、实例 8443；
-- 容器插件会自动使用 10000、20000 等空闲端口，不会覆盖宿主机的规则。
-
-用 `tailscale serve status` 可以同时看到两组规则。手机 App 里把宿主机和容器当作两台
-机器分别扫码配对；它们的 tailnet 主机名相同，但 helper 端口和配对密钥不同。
-
-#### 不使用 host 网络时
-
-如果容器必须使用 bridge 网络，宿主机上的 `tailscale serve` 目标会指向宿主机的
-`127.0.0.1`，而不是容器。DSH 默认只监听回环地址，所以 bridge 网络下仅发布端口还不够：
-需要在容器里把容器网卡的端口转发到回环，或者在容器内用 `--host` 指定容器网卡地址。
-下面假设已经能在宿主机执行 `curl http://127.0.0.1:3082/` 并得到 `401`：
-
-```bash
-# 容器：DSH 监听容器回环 3081；socat 在容器网卡 3082 上转发到它
-dsh --profile web --port 3081 --trusted-host <宿主机名>.<tailnet>.ts.net
-socat TCP-LISTEN:3082,fork,reuseaddr TCP:127.0.0.1:3081
-
-# 运行容器时发布 socat 的端口
-# -p 127.0.0.1:3082:3082
-
-# 宿主机：把容器的 3082 发布到一个未占用的 HTTPS 端口
-tailscale serve --bg --https=10000 http://127.0.0.1:3082
-```
-
-然后访问：
-
-```text
-https://<宿主机名>.<tailnet>.ts.net:10000/
-```
-
-这种方式只保证浏览器能打开容器里的 DSH，**没有**永久入口、App 扫码配对和通知，
-因为容器里的插件没有接上宿主机的 Tailscale。需要完整功能时仍应使用 host 网络加
-socket 的方式。
-
-#### 另一种方式：容器内单独运行 Tailscale
-
-也可以在 Ubuntu 容器里安装并登录 Tailscale，让容器成为 tailnet 里的另一个节点。
-功能上可行，但手机访问的是容器节点的主机名，不是宿主机的主机名；需要给容器
-`/dev/net/tun` 和相应权限，或在容器里使用 userspace 网络。只想复用宿主机 Tailscale
-时，不建议这样做。
-
-### macOS
-
-开源版 Tailscale 的 `tailscale serve` 需要 `sudo`；App Store 版通常直接运行即可。插件页面会显示实际失败原因。
-
-## 获取仓库
-
-```bash
-git clone --recurse-submodules https://github.com/TDC-TangChaoBanLi/dsh_mobile_web.git
-cd dsh_mobile_web
-
-# 已经克隆但未初始化子模块时
-git submodule update --init --recursive
-```
-
-三个仓库的分工：
-
-| 仓库 | 工作区路径 | 内容 |
+| 要配置 | 控制台位置 | 直达 URL |
 | --- | --- | --- |
-| `dsh_mobile_web` | 当前目录 | 文档、集成脚本、子模块指针 |
-| `dsh_mobile_plugin` | `plugins/dsh-mobile-remote/` | DSH 插件、helper、设置页面 |
-| `dsh_mobile_app` | `android/` | Android App |
+| MagicDNS | DNS 页面 → MagicDNS | <https://login.tailscale.com/admin/dns> |
+| HTTPS 证书 | DNS 页面 → HTTPS Certificates | <https://login.tailscale.com/admin/dns> |
+| 机器 DNS 名称、在线状态、密钥过期 | Machines 页面 | <https://login.tailscale.com/admin/machines> |
+| 访问控制（只有自定义过 ACL 才需要） | Access controls 页面 | <https://login.tailscale.com/admin/acls> |
 
-## 安装插件
+步骤：
 
-### DSH Desktop
+1. 打开 <https://login.tailscale.com/admin>，用与手机、电脑相同的 Tailscale 账号登录。顶部导航通常有 **Machines**、**Access controls**、**DNS**、**Settings**；不同版本文字可能略有变化，找不到时直接用上表的直达 URL。
+2. 打开 <https://login.tailscale.com/admin/dns>，在 **MagicDNS** 区域确认开关已打开。没有打开时打开它；页面有 **Save** 按钮时点保存。
+3. 在同一个页面找到 **HTTPS Certificates**，点 **Enable HTTPS**（有的版本显示 **Enable HTTPS...**），按提示确认。
+   - 按钮灰色或提示需要 MagicDNS 时，先完成第 2 步，等几秒再刷新。
+   - 启用后，Tailscale 才能为 `<机器名>.<tailnet>.ts.net` 签发证书；首次访问可能需要几秒钟。
+4. 打开 <https://login.tailscale.com/admin/machines>，找到运行 DSH 的机器：
+   - 确认状态是 **Connected**；
+   - 点开机器，找到 **DNS name**，形如 `desktop.tailxxxx.ts.net`。这个名称就是文档里的 `<tailnet-host>`；
+   - 如果显示密钥过期，按页面提示重新登录或为该机器关闭密钥过期。
+5. （可选）如果 tailnet 自定义过访问控制，打开 <https://login.tailscale.com/admin/acls>，确认手机设备和 DSH 主机之间允许访问 443、8443 或实际使用的 Serve 端口。默认 allow all 不需要修改。
+6. 回到 DSH 的 **Settings → DSH 移动端**，点“重新检测”；入口还没有生成时再点“重建 Serve 映射”。
 
-打开 DSH Desktop 的 **Plugins → Add plugin**，选择 `plugins/dsh-mobile-remote` 目录，或粘贴：
+在电脑上核对：
+
+```bash
+tailscale status
+tailscale cert <你的 tailnet 主机名>
+```
+
+`tailscale status` 能读到 DNSName，`tailscale cert` 能签发证书，说明 MagicDNS 和 HTTPS 已经生效。
+
+## 三、安装 DSH 插件
+
+必须使用插件仓库地址：
 
 ```text
 github:TDC-TangChaoBanLi/dsh_mobile_plugin
 ```
 
-Desktop 使用自己的 profile，不要用 `--profile web` 安装。安装后重启 Desktop。
+不要使用总仓库 `dsh_mobile_web` 的地址，它的根目录不是插件包。
 
-### 方式一：从本地目录安装（需要克隆）
+### Windows 桌面版
 
-```bash
-git clone --recurse-submodules https://github.com/TDC-TangChaoBanLi/dsh_mobile_web.git
-cd dsh_mobile_web
-dsh plugin --profile web add "$PWD/plugins/dsh-mobile-remote"
-```
+Windows 桌面版实测不需要单独安装 pnpm。
 
-这会把子模块目录以链接方式加入 `web` profile。之后在子模块里修改代码，重启 DSH 即可生效，不需要重新安装。
+1. 打开 DSH Desktop。
+2. 进入 **插件（Plugins）→ 添加插件（Add plugin）→ Git 仓库**。
+3. 粘贴 `github:TDC-TangChaoBanLi/dsh_mobile_plugin`，确认添加。
+4. 添加完成后重启 DSH Desktop。
+5. 打开 **Settings → DSH 移动端**。
 
-### 方式二：从 GitHub 仓库安装（不需要克隆）
+### Linux
 
-DSH 的插件管理器支持 pnpm 的 Git 地址，可以直接从 GitHub 安装。使用插件仓库，不要使用总仓库：
-
-```bash
-dsh plugin --profile web add \
-  "github:TDC-TangChaoBanLi/dsh_mobile_plugin"
-```
-
-等价的 HTTPS 写法：
+Linux 的 DSH 插件管理器需要 pnpm 10。先确认 Node.js 是 22 或更高：
 
 ```bash
-dsh plugin --profile web add \
-  "git+https://github.com/TDC-TangChaoBanLi/dsh_mobile_plugin.git"
+node --version
+npm install -g pnpm@10
+pnpm --version
 ```
 
-也可以把同样的安装 spec 粘贴到 DSH 的 **Plugins → Add plugin** 对话框。插件管理器会在安装前用 `git ls-remote` 检查 GitHub 是否可达，然后交给 pnpm 下载。
-
-注意事项：
-
-- **必须使用 `dsh_mobile_plugin` 的地址。** 总仓库 `dsh_mobile_web` 的根目录没有 `package.json`，不能作为插件包安装。
-- 不写提交号时安装仓库默认分支的最新代码；需要可复现的版本时，可以自行在地址后追加提交号。
-- 当前插件没有构建步骤，安装后直接可用。如果以后加入 `prepare` 脚本，pnpm 10 及以上会拒绝在未授权时执行构建脚本；DSH 会列出待授权的包，需要在该 profile 的 `pnpm-workspace.yaml` 中写入 `allowBuilds`，或在插件页面点“允许这些脚本并重试”。授权等同于允许该包的代码在安装时以当前用户权限执行，只对可信来源授权。
-- 仓库是私有仓库时，需要提前配置 Git 凭据或 SSH。DSH 的 GitHub 预检查会关闭 Git 的交互式密码提示；预检查失败会直接报告 `spec-host`，不会卡在等待输入。
-- 包里的 `"private": true` 只阻止发布到 npm，不影响从 Git 安装。
-
-### 安装后检查
+没有 npm 时，也可以用 Node 自带的 corepack：
 
 ```bash
-dsh --profile web --dump-config | grep -A 3 dsh-mobile-remote
+corepack enable
+corepack prepare pnpm@10 --activate
 ```
 
-重启 DSH，打开 **Settings → DSH 移动端**。页面会显示环境、接入、实例、helper、自启和凭证等卡片。
-
-### 卸载
-
-先在插件页面点“清理”，撤销本插件拥有的 Serve 规则并停止 helper，再执行：
+安装插件：
 
 ```bash
-dsh plugin --profile web remove dsh-mobile-remote
+dsh plugin --profile web add "github:TDC-TangChaoBanLi/dsh_mobile_plugin"
 ```
 
-只删除包不会自动清理 Serve 规则和 helper 进程。
+然后重启 DSH，打开 **Settings → DSH 移动端**。
 
-## 插件配置
+如果使用 Linux 上的 DSH Desktop，可以在界面的 **插件 → 添加插件** 里粘贴同一个地址；系统里同样需要 pnpm。
 
-插件行的配置字段：
+### WSL
 
-| 字段 | 默认值 | 作用 |
-| --- | --- | --- |
-| `enabled` | `true` | 设为 `false` 时插件不启动，也不注册页面和路由 |
-| `autoTrustHost` | `true` | 启动时自动把 tailnet 域名写入 `connection.trustedHosts` |
-| `stateDirectory` | `~/.dsh-mobile-remote` | 状态目录；优先级低于环境变量 `DSH_MOBILE_STATE_DIR` |
-| `tailscaleBin` | 自动探测 | `tailscale.exe` 的完整路径；用于 Desktop 或非标准安装目录 |
+1. 在 WSL 终端确认 Node.js 22 或更高，并按上面的 Linux 步骤安装 pnpm 10。
+2. 在 WSL 终端执行：
 
-状态文件 `config.json` 中的常用设置：
+```bash
+dsh plugin --profile web add "github:TDC-TangChaoBanLi/dsh_mobile_plugin"
+```
 
-| 字段 | 默认值 | 作用 |
-| --- | --- | --- |
-| `settings.autoStartHelper` | `true` | DSH 启动时自动拉起 helper，并在 helper 失联时重启 |
-| `settings.heartbeatMs` | `10000` | 实例心跳间隔，单位毫秒，最小 2000；决定 token URL 刷新速度 |
-| `settings.preferredHelperHttpsPorts` | `[443, 8443, 10000]` | helper 对外 HTTPS 端口的候选顺序 |
-| `ports.helperHttp` | `39765` | helper 回环 HTTP 端口，冲突时自动后移 |
-| `ports.helperHttps` | 自动分配 | helper 对外 HTTPS 端口 |
-| `ports.instances` | 自动分配 | 每个实例的对外 HTTPS 端口 |
+3. 重启 WSL 里的 `dsh web`。
+4. 打开 DSH 的 **Settings → DSH 移动端**。
 
-常用环境变量：
+### 安装后
 
-| 变量 | 作用 |
+插件安装完成后重启 DSH，进入 **Settings → DSH 移动端**，按下一节检查。
+
+## 四、检查电脑端是否正常
+
+1. 打开 DSH，进入 **Settings → DSH 移动端**。
+2. 看“接入状态”：
+   - 显示“全部就绪”，或没有红色错误；
+   - 实例卡片能看到“永久入口”和二维码；
+   - helper 卡片显示运行中。
+3. 出现红色错误时，按页面提示处理：
+
+| 页面提示（关键字） | 处理 |
 | --- | --- |
-| `DSH_MOBILE_STATE_DIR` | 覆盖状态目录，便于测试或多套实例隔离 |
-| `DSH_MOBILE_TAILSCALE_BIN` | 指定 `tailscale` 可执行文件路径 |
-| `DSH_MOBILE_HELPER_PORT` | helper 命令行直接启动时使用的回环端口 |
-| `DSH_MOBILE_OUTPUT_DIR` | 签名脚本输出目录，默认仓库根目录的 `dist/` |
-| `DSH_MOBILE_KEYSTORE` | 签名脚本使用的 keystore 路径 |
-| `DSH_MOBILE_KEYSTORE_PASS_FILE` | keystore 密码文件路径 |
-| `DSH_MOBILE_KEY_ALIAS` | keystore 别名，默认 `dshmobile` |
+| 找不到 Tailscale / `tailscale-missing` | 在 DSH 所在系统安装并登录 Tailscale；WSL 必须装在 WSL 里 |
+| 没有操作员权限 / `tailscale-permission` | Linux/WSL 执行 `sudo tailscale set --operator=$USER`；Windows 可改用管理员 PowerShell 重试 |
+| 未启用 HTTPS 证书 / `tailscale-https-disabled` | 控制台 DNS 页面开启 MagicDNS 和 HTTPS Certificates |
+| 缺少 tailnet DNS 名称 / `tailnet-dns-missing` | 在控制台开启 MagicDNS，确认电脑上的 Tailscale 已登录 |
+| 未信任 tailnet 域名 / `trusted-host-missing` | 点“自动写入 trusted-host”，按提示重启 DSH |
+| helper 未运行 | 点“重启 helper”；仍失败时查看状态目录下的 `helper.log` |
+| 机器离线 | 在电脑上启动 Tailscale，确认 `tailscale status` 显示 Running，或托盘显示 Connected |
 
-## trusted-host 配置
+4. 处理完后点“重新检测”；入口或端口异常时再点“重建 Serve 映射”。
+5. 仍有错误时，把页面上的错误文字和 `helper.log` 保留下来，查看 [排障](troubleshooting.md)。
 
-插件首次启动时通过 DSH 的 `configEditor` 写入，写入后的 profile 片段等价于：
+## 五、手机 App 扫码连接
 
-```yaml
-- id: connection
-  name: "@deepseek-ai/dsh-client-connection"
-  inject: [webStartup]
-  config:
-    trustedHosts:
-      - <tailnet-host>
-```
+### 准备手机
 
-不带端口的条目匹配该主机的任意端口，因此 Serve 端口变化时不需要改配置。
+1. 安装 Tailscale：<https://tailscale.com/download/android> 或手机应用商店；登录与电脑相同的账号，打开 VPN。
+2. 安装 DSH Mobile：从 [GitHub Releases](https://github.com/TDC-TangChaoBanLi/dsh_mobile_web/releases) 下载最新 APK 并安装。如果系统提示不允许安装未知来源应用，按提示允许当前浏览器或文件管理器安装。
+3. 如果手机 Tailscale 开启了“按应用代理”，确认 DSH Mobile 在允许列表里。
 
-如果自动写入失败，插件页面会显示原因和手动命令。也可以直接在启动 DSH 时加一次参数：
+### 在 DSH 设置里找二维码
 
-```bash
-dsh --profile web --trusted-host <tailnet-host>
-```
+1. 电脑打开 DSH，进入 **Settings → DSH 移动端**。
+2. 找到要连接的实例卡片，里面有“永久入口”二维码。
+3. 没有二维码时，先点“重新检测”或“重建 Serve 映射”；仍没有就按上一节检查红色错误。
 
-`--trusted-host` 只对本次启动有效；长期使用应写入 profile 配置。设置 `autoTrustHost: false` 可以完全关闭自动写入，由你自行管理。
+### 扫码配对
 
-## Tailscale Serve
+1. 手机打开 DSH Mobile。
+2. 点“添加机器”，页面会打开相机扫码。
+3. 允许相机权限，扫描电脑上的二维码。
+4. 扫不到时点“从剪贴板粘贴”，把电脑上的永久入口复制到手机，再点“连接”。
+5. 配对成功后回到仪表盘，点实例进入 DSH 页面；顶部浏览器按钮可以改用系统浏览器。
 
-DSH Web 默认使用 3080；端口被占用时 DSH 会启动失败，不会自动顺延。需要换端口时使用 `--port 0`（由系统分配空闲端口）或指定一个空闲端口。插件读取的是 DSH 实际绑定的端口，并会在后续对账中更新 Serve 目标。
+### 手机要求
 
-插件会读取 DSH 的实际监听端口，自动分配 HTTPS 端口并执行：
+- Android 8.0 或更高。
+- 系统 WebView 建议 Chrome 125 或更高。低于 94 会白屏；低于 125 时下拉菜单可能不可用，App 会显示诊断提示。
 
-```text
-tailscale serve --bg --https=<https-port> http://127.0.0.1:<target-port>
-```
+## 六、保证能收到通知
 
-典型结果是：
+通知依赖手机保持与电脑的事件连接。需要同时设置 Tailscale 和 DSH Mobile 的后台权限。
 
-- helper：`https://<tailnet-host>/` → `http://127.0.0.1:<helper-port>/`
-- DSH 实例：`https://<tailnet-host>:8443/` → `http://127.0.0.1:<dsh-port>/`
+### 手机系统设置
 
-查看当前规则：
+**Tailscale：**
 
-```bash
-tailscale serve status
-```
+- 设置 → 应用 → Tailscale → 电池 → 不限制 / 忽略电池优化；
+- 允许后台活动；可以在 Tailscale 内打开“始终开启 VPN”，减少断线；
+- 国产系统在“应用启动管理”里允许 Tailscale 自启动。
 
-插件不会使用 `tailscale serve reset`。它只撤销自己记录过、且目标仍然匹配的规则；其他工具写入的规则会保留。
+**DSH Mobile：**
 
-## 构建 Android App
+- 设置 → 应用 → DSH Mobile → 通知 → 允许；
+- 电池 → 不限制 / 忽略电池优化；
+- 国产系统（MagicOS、MIUI、ColorOS 等）在“应用启动管理”里允许自启动、关联启动和后台活动，省电策略设为“无限制”；
+- 锁定最近任务只能防止手动清理，不能代替上面的设置。
 
-```bash
-cd android
-./kotlin test
-./kotlin build
-./kotlin build -v release
-```
+### App 内设置
 
-环境：
+1. 打开 DSH Mobile → **设置 → 后台通知**。
+2. 点“允许后台运行”，在系统对话框里允许忽略电池优化。
+3. 确认“通知总开关”“会话完成”“会话异常结束”“等待你处理时提醒”都已打开。
+4. 退到后台后，通知栏应出现“后台通知监听中”。没有这条通知说明后台服务没有启动，按页面上的错误提示处理。
 
-- JDK 25。
-- Android SDK Platform 37.0，Build-Tools 37.0.0。
-- 在 `android/local.properties` 写入 SDK 路径，或设置 `ANDROID_HOME`：
+### 电脑端
 
-```properties
-sdk.dir=~/project/android-sdk
-```
+- DSH 保持运行，helper 正常运行；
+- Tailscale 保持 Connected；
+- DSH 的 **Settings → DSH 移动端**没有红色错误。
 
-`release` 产物是未签名的。签名前需要 `android/keystore/` 中的 keystore 和密码文件（不随仓库提交，请另行备份）：
+### 测试通知
 
-```bash
-# 仓库根目录，产物写入根 dist/
-tools/sign-android.sh
+1. 在 DSH 里让会话执行一个需要一点时间的任务，或等待当前会话结束。
+2. 把手机锁屏，等待通知。
+3. 点击通知应打开对应实例。
 
-# 或在 App 子模块内，产物写入 android/dist/
-cd android && tools/sign-android.sh
-```
+如果十几分钟才收到一次，说明实时连接没有生效、WorkManager 兜底在轮询。按 [排障：App 在后台收不到通知](troubleshooting.md#app-在后台收不到通知) 检查。
 
-也可以用环境变量覆盖：
+## 常见问题
 
-```bash
-export DSH_MOBILE_KEYSTORE="~/project/keystore/dshmobile-release.keystore"
-export DSH_MOBILE_KEYSTORE_PASS_FILE="~/project/keystore/keystore.pass"
-export DSH_MOBILE_KEY_ALIAS=dshmobile
-tools/sign-android.sh
-```
+- **App 内白屏**：先更新 Android System WebView；看页面底部的诊断卡片，或点顶部“浏览器”改用系统浏览器。
+- **401、403、证书错误**：见 [排障](troubleshooting.md)。
+- **实例返回后仍重新加载**：打开 **设置 → 访问 → 保留后台页面**，确认不是 0；旋转屏幕或 App 进程被系统回收后重新加载是正常的。
+- **插件更新**：在 DSH 插件管理器里更新或重新安装插件，然后重启 DSH。
+- **二维码扫不到**：确认相机权限；改用 App 内的“从剪贴板粘贴”，把电脑上的永久入口复制过去。
 
-产物为 `dist/DSHMobile-<version>-release.apk` 和对应的 `.sha256`。App 版本唯一来源是 `android/androidApp/module.yaml` 的 `versionName` 和 `versionCode`。
+## 开发与高级部署
 
-## 验证
-
-```bash
-# 插件单元测试
-tools/verify-plugin.sh
-
-# 隔离 DSH：临时 DSH_HOME、端口 3901，不触碰当前开发环境的 GUI 和容器 DSH
-tools/test-profile.sh
-
-# App 单元测试与构建
-cd android && ./kotlin test && ./kotlin build
-```
-
-`tools/test-profile.sh` 会临时写入 Serve 规则并在退出时只删除自己创建的规则；运行前确认当前用户是 Tailscale 操作员。
+源码克隆、本地插件安装、构建签名、容器、手动 Serve、插件配置参考等内容见 [开发与高级部署](development.md)。

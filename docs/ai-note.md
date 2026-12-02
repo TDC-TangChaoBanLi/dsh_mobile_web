@@ -106,19 +106,35 @@ sdk.dir=~/project/android-sdk
 - DSH 的下载动作会创建 `blob:` 地址并点击带 `download` 的 `<a>`。`WebView.setDownloadListener` 收不到这种地址；`BlobDownloadBridge` 同时拦截真实点击和程序化 `anchor.click()`，只接管 `blob:`/`data:`，按 256 KiB 分块 Base64 交给 Android。普通 HTTP/HTTPS 仍走 `DownloadManager`。
 - 下载桥每次 WebView 创建生成随机令牌，所有 `@JavascriptInterface` 方法都校验；临时文件放在应用外部下载目录；Android 10 及以上用 `MediaStore.Downloads`，Android 8/9 用公共下载目录或应用外部目录。文件名由 `DownloadNames` 清洗，重名在扩展名前追加序号，单文件上限 1 GB。
 - 不要在 `DownloadListener` 里处理 `blob:`；它不会触发。也不要一次性把整个文件转成 Base64 字符串，大文件会 OOM。
-- xterm 终端用自定义滚动容器和 wheel 事件滚动历史；`TerminalTouchScroll` 在 `[data-sidebar-terminal] .xterm` 上关闭原生触摸平移，把单指纵向位移换算成 `WheelEvent` 派发给 `.xterm-scrollable-element`。方向是手指下滑 → `deltaY` 为负（看更早历史）。不要改 `.xterm` 的输入或双指手势。
+- xterm 终端用自定义滚动容器和 wheel 事件滚动历史；`TerminalTouchScroll` 在 `[data-sidebar-terminal] .xterm` 上关闭原生触摸平移，把单指纵向位移换算成 `WheelEvent` 派发给 `.xterm-scrollable-element`。手指下滑看更早历史；Android WebView 会对合成 wheel 再做一次方向处理，所以 `deltaY` 直接使用手指位移方向，不能按桌面浏览器的负值写法。不要改 `.xterm` 的输入或双指手势。
 - 设置页和 Modal 通过 Portal 挂到 `body`，窄视口下用绝对/固定定位铺满屏幕。布局视口为 0 时容器会得到 0×0，点击看似没反应。`OverlayViewportFix` 只处理 `body` 下包含 `role="dialog"` 的容器：尺寸近 0 时用 `innerWidth/innerHeight` 固定，正常尺寸不改。
 - 调试 WebView 时，可以临时在 release 构建中强制调用 `WebView.setWebContentsDebuggingEnabled(true)`，安装后执行 `adb forward tcp:9222 localabstract:webview_devtools_remote_<pid>`，用 `curl http://127.0.0.1:9222/json` 拿页面 URL，用 CDP 的 `Runtime.evaluate` 和 `Page.captureScreenshot` 检查 DOM、CSS 和渲染结果。诊断完要恢复为仅调试版开启。
 - 401 时重新取 token 并重载，最多两次；403 提示 trusted-host；TLS 错误提示证书。
 - App 始终提供“在浏览器中打开”兜底；桌面浏览器和 WebView 版本可能不同。
 - 调试版 App 开启 `WebView.setWebContentsDebuggingEnabled(true)`，可用 `chrome://inspect` 查看控制台。
 - 机器密钥保存在 Android Keystore AES-GCM 加密的 `noBackupFilesDir`；不要持久化 token。
+- DSH 会话等待用户的信号有三类：`tool/call` 或 `tool/ptc-dispatch-start` 的 `name` 为 `ask_user_question`（提问）或 `exit_plan_mode`（计划审阅）；`approval/asked`（授权）。插件把它们写成 `session.waiting`，`reason` 分别为 `question`、`plan`、`approval`。
+- 读取会话的 approval policy 用 `ctx.get('approval')?.overrideOf(session) ?? config.policy`；`never` 时 `approval/asked` 会立即被拒绝，不能发等待通知。子代理会话（有 `parentSession`）不通知。
+- 实例页顶栏用 `InstanceTitle` 同时显示实例名和短主机名。主机名优先取 helper 上报的 `tailnetHost`，其次从 `baseUrl` 提取，最后退回机器显示名；只显示第一段域名，避免过长。
+- 实例页 WebView 由 `WebViewCache` 保存：离开页面时 `onPause` 后放入 LRU，返回时 `take` 复用，不重新 `loadUrl`；容量来自 `AppSettings.webViewCacheSize`（0–4，默认 2）。缓存数量和 LRU 顺序由 `LruCache` 负责，纯逻辑有单测。
+- 复用 WebView 时必须重新设置 `WebViewClient`、`WebChromeClient` 和 `DownloadListener`，旧闭包引用的是已销毁的 Compose 状态；但 `BlobDownloadBridge` 必须复用同一个实例，页面脚本里的下载令牌才会继续有效。
+- 缓存页面销毁时要移除 JS 接口、关闭下载桥、停止加载并 `destroy()`；Activity 销毁时关闭整个缓存，因为 WebView 绑定 Activity context。缓存页面用 `onPause`/`onResume` 保留 DOM，不销毁页面。
+- 报错页面（HTTP 错误、TLS 失败、空白、渲染进程退出）不进入缓存：用 `pageBroken` 标记，离开时销毁，下次重新取 token。
+- 通知深链不能在 `NavHost` 进入组合前导航。冷启动时 `AppRoot` 会在 `snapshot.loading` 或 `secureError` 阶段提前 return，但此前声明的 `LaunchedEffect` 仍会运行，`NavController` 还没有导航图，`navigate` 会抛异常并让 App 直接退出。深链和配对链接的收集必须放在这些提前 return 之后；自动打开默认实例前还要检查 `deepLinks.replayCache` 和 `pendingPairLink`，避免覆盖通知目标。
 - 后台通知分两层：进程级 SSE 长连接负责实时事件；App 退到后台时由 `NotificationWatchService` 前台服务保持进程。Android 14 起前台服务类型必须是 `specialUse`，通知渠道用低优先级。WorkManager 每 15 分钟轮询只是兜底，周期任务会被系统继续延迟，不能当作实时通知。
 - 前台服务只能避免进程被冻结，不能解除 Doze 的网络限制；设置页要引导“忽略电池优化”，国产 ROM 还需要自启动和后台白名单。不要用“锁定最近任务”解释后台存活。
 - Android 13 起发布通知需要 `POST_NOTIFICATIONS` 运行时权限；没有权限时不要启动后台通知服务，否则服务在跑但通知不可见。
 - SSE 不能依赖无限读超时。helper 每 15 秒发一次心跳，客户端 120 秒没有收到任何数据就重连，并按持久化的事件游标从断点补发。
 - Android 14 起 `startForeground` 传入的类型必须和 manifest 的 `foregroundServiceType` 一致：34 及以上传 `FOREGROUND_SERVICE_TYPE_SPECIAL_USE`，低版本传 0，避免使用系统不认识的类型位。
 - 不引入 FCM 或厂商推送：FCM 依赖 GMS 和 Google 网络，厂商推送需要开发者账号、应用上架和各家 SDK，而且会把事件送出 tailnet；代价是后台常驻一条低优先级通知。
+
+## Tailscale 控制台
+
+- 控制台地址是 <https://login.tailscale.com/admin>。MagicDNS 和 HTTPS 证书都在 DNS 页面 <https://login.tailscale.com/admin/dns>。
+- 开启顺序必须是先 MagicDNS，再 HTTPS Certificates 的 Enable HTTPS；只开 MagicDNS 时证书仍不可用。
+- 机器 DNS 名称、在线状态和密钥过期在 <https://login.tailscale.com/admin/machines>；自定义 ACL 在 <https://login.tailscale.com/admin/acls>。
+- 插件只能检测并提示，不能代替用户在控制台操作；不要尝试用 `tailscale` CLI 自动修改控制台配置。
+- 控制台界面文字会随版本变化，文档和插件提示要同时给出直达 URL，不能只写菜单名。
 
 ## 常见坑
 
