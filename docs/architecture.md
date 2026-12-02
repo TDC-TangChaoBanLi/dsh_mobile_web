@@ -157,7 +157,15 @@ locks/              跨进程文件锁
 - `instance.online` / `instance.offline`：实例上下线。
 - `helper.started`：helper 启动。
 
-App 在前台通过 SSE 订阅 `/v1/stream`，在后台用 WorkManager 轮询 `/v1/events`。同一个事件按 id 去重，避免重复通知。
+通知开启且 App 在前台或后台服务运行时，App 进程内为每台机器保持一条 SSE 订阅（代码中的 `EventStream`），前台界面和后台服务共用这一份订阅。事件按 id 去重，事件游标持久化，重连时从游标之后补发，避免重复通知和漏通知。
+
+App 退到后台时启动前台服务（`NotificationWatchService`，Android 14 起类型为 `specialUse`），通知栏显示一条低优先级常驻通知。这个服务不改变事件处理逻辑，只防止 App 进程被系统冻结。helper 每 15 秒发送一次 SSE 心跳，客户端 120 秒收不到任何数据就主动重连。
+
+WorkManager 每 15 分钟轮询一次 `/v1/events`，作为前台服务无法运行时的兜底。周期任务的最小间隔由系统决定，而且会被 Doze 和 App Standby 继续延迟，所以它的延迟不能用来判断通知链路是否正常。
+
+不引入 FCM 或手机厂商推送：FCM 依赖 Google Play 服务和 Google 网络，厂商推送需要开发者账号、应用上架和各家 SDK，两者都会把事件送出 tailnet，突破“只走 tailnet、插件只读”的边界。因此后台及时通知的代价是通知栏有一条低优先级常驻通知。
+
+息屏较久进入 Doze 后，系统可能限制网络访问。App 设置页提供“允许后台运行”入口，引导用户忽略电池优化；国产系统还需要用户手动允许自启动和后台运行。系统恢复网络后，事件按游标补发，不会丢失。
 
 ## 降级方式
 

@@ -19,7 +19,7 @@
 ## 常用命令
 
 ```bash
-# 插件单元测试（36 项）
+# 插件单元测试（42 项）
 tools/verify-plugin.sh
 
 # 隔离 DSH：临时 DSH_HOME，端口 3901
@@ -84,6 +84,7 @@ sdk.dir=~/project/android-sdk
 - `ctx.connection.requestRejection(req)` 复用 DSH 的 Host/Origin 和 cookie 准入。
 - `ctx.webServer.port` 是 DSH 实际监听端口。
 - `ctx.get('configEditor')` 用于持久化配置；没有时要在页面提供手动降级。
+- 插件手动模式保存在 `config.json` 的 `settings.manual`：`enabled`、`host`、`helperHttpsPort`、`instanceHttpsPorts`。启用后 `ServeManager` 不调用 Tailscale，`InstanceReporter` 用这些值生成 `accessUrl`，API 生成永久链接和二维码。手动模式仍需用户自己配置实例和 helper 两条 Serve 规则，否则二维码不可用。
 - 插件页面用 `fetch('/dsh-mobile/api/state')` 和 `/dsh-mobile/api/action`，依赖 DSH 的 cookie 认证。
 
 ## Android 事实
@@ -112,6 +113,12 @@ sdk.dir=~/project/android-sdk
 - App 始终提供“在浏览器中打开”兜底；桌面浏览器和 WebView 版本可能不同。
 - 调试版 App 开启 `WebView.setWebContentsDebuggingEnabled(true)`，可用 `chrome://inspect` 查看控制台。
 - 机器密钥保存在 Android Keystore AES-GCM 加密的 `noBackupFilesDir`；不要持久化 token。
+- 后台通知分两层：进程级 SSE 长连接负责实时事件；App 退到后台时由 `NotificationWatchService` 前台服务保持进程。Android 14 起前台服务类型必须是 `specialUse`，通知渠道用低优先级。WorkManager 每 15 分钟轮询只是兜底，周期任务会被系统继续延迟，不能当作实时通知。
+- 前台服务只能避免进程被冻结，不能解除 Doze 的网络限制；设置页要引导“忽略电池优化”，国产 ROM 还需要自启动和后台白名单。不要用“锁定最近任务”解释后台存活。
+- Android 13 起发布通知需要 `POST_NOTIFICATIONS` 运行时权限；没有权限时不要启动后台通知服务，否则服务在跑但通知不可见。
+- SSE 不能依赖无限读超时。helper 每 15 秒发一次心跳，客户端 120 秒没有收到任何数据就重连，并按持久化的事件游标从断点补发。
+- Android 14 起 `startForeground` 传入的类型必须和 manifest 的 `foregroundServiceType` 一致：34 及以上传 `FOREGROUND_SERVICE_TYPE_SPECIAL_USE`，低版本传 0，避免使用系统不认识的类型位。
+- 不引入 FCM 或厂商推送：FCM 依赖 GMS 和 Google 网络，厂商推送需要开发者账号、应用上架和各家 SDK，而且会把事件送出 tailnet；代价是后台常驻一条低优先级通知。
 
 ## 常见坑
 
@@ -140,5 +147,6 @@ sdk.dir=~/project/android-sdk
 | App 纯逻辑 | `cd android && ./kotlin test` |
 | App 编译 | `cd android && ./kotlin build` |
 | release 包 | `./kotlin build -v release` + `tools/sign-android.sh` |
+| 后台通知与前台服务 | `cd android && ./kotlin test && ./kotlin build`；真机确认通知栏常驻通知、电池优化入口和退到后台后的通知延迟 |
 
 没有 Android 真机或模拟器时，WebView、相机、通知点击和国产 ROM 后台行为只能编译验证，必须在文档和回复里说明未验证。

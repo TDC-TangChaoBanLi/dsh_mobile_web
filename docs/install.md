@@ -15,6 +15,7 @@
 - Android 8.0（API 26）或更高版本。
 - 已安装 Tailscale 并登录同一账号。
 - 手机浏览器可以打开 `https://<tailnet-host>`；如果浏览器也打不开，先解决 Tailscale 或证书问题，不要先怀疑 App。
+- 需要 App 在后台及时通知时，允许 DSH Mobile 忽略电池优化；国产系统还需要允许自启动和后台运行。
 
 辅助工具：
 
@@ -154,7 +155,11 @@ tailscale status
 
 #### 方案 B：只用 Windows 上的 Tailscale，手动 Serve（仅浏览器临时访问）
 
-如果 WSL 内不能安装或登录 Tailscale，可以让 Windows 上的 Tailscale Serve 代理到 WSL 的 DSH 端口。这个方式需要手动维护，**没有**自动永久入口、App 扫码配对和通知。
+如果 WSL 内不能安装或登录 Tailscale，可以让 Windows 上的 Tailscale Serve 代理到 WSL 的 DSH 端口。这个方式需要手动维护，**没有**自动永久入口、App 扫码配对和通知：插件在 WSL 内执行，看不到 Windows 的 `tailscaled`，也不会替 Windows 写 Serve 规则。
+
+同时运行 Windows DSH Desktop 时，Windows 自身通常已经占用 3080；WSL 里的 `dsh web` 请改用 3081 等不同端口。否则 Windows 的 `127.0.0.1:3080` 是 Windows DSH，不是 WSL。
+
+插件 0.2.0 起提供手动模式：在插件页面填写公网主机名、helper HTTPS 端口和当前实例 HTTPS 端口，插件会用这些值生成永久入口、直达链接和二维码，不再要求 WSL 内能执行 `tailscale`。手动模式仍然需要你在 Windows 上同时配置**实例和 helper 两条** Serve 规则；只配置实例端口时二维码会生成，但 App 配对会失败。
 
 1. 在 **WSL 终端**用一个固定端口启动 DSH，并把 Windows 节点的主机名加入 trusted-host：
 
@@ -206,6 +211,120 @@ DSH 重启后 token 会变化，需要重新复制。这个模式没有永久入
 ```
 
 需要 App 扫码、永久入口、helper 通知时，使用方案 A，或者把 DSH 放到 Windows 上运行。
+
+### 容器（Docker / Podman，Linux 宿主机）
+
+当 DSH 跑在 Ubuntu 容器里、Tailscale 跑在 Fedora 宿主机上时，插件在容器内默认找不到
+`tailscale`，也无法操作宿主机的 Serve。推荐让容器**共享宿主机网络**，并把宿主机的
+Tailscale 控制 socket 和 CLI 挂进容器；这样容器里的插件仍然是在操作宿主机的
+Tailscale，但两边的 DSH、helper 和 Serve 规则各自独立。
+
+#### 推荐方式：host 网络 + Tailscale socket
+
+在 Fedora 宿主机确认 socket：
+
+```bash
+ls -l /var/run/tailscale/tailscaled.sock
+tailscale status
+```
+
+Tailscale 的官方 CLI 是静态 Go 二进制，可以直接从宿主机挂进 Ubuntu 容器，不需要在
+容器里再启动一个 `tailscaled`。以 rootful Podman 为例：
+
+```bash
+sudo podman run -d --name dsh-ubuntu \
+  --network host \
+  --security-opt label=disable \
+  -v /var/run/tailscale/tailscaled.sock:/var/run/tailscale/tailscaled.sock \
+  -v /usr/bin/tailscale:/usr/local/bin/tailscale:ro \
+  -v dsh-ubuntu-home:/root \
+  ubuntu:24.04
+```
+
+Docker 把 `podman` 换成 `docker` 即可。几个关键点：
+
+- `--network host` 让容器里的 DSH 和 helper 直接监听宿主机回环地址，Tailscale Serve 的
+  `http://127.0.0.1:<端口>` 才能到达容器；
+- `--security-opt label=disable` 用于绕过 Fedora SELinux 对挂载 Unix socket 的限制；
+  容器只应运行可信镜像；
+- 如果宿主机 socket 不在标准路径，先 `readlink -f` 找到实际路径再挂载；
+- 容器以 root 运行时最容易通过 Tailscale 的操作员检查。rootless Podman 需要额外处理
+  UID 映射和 operator，遇到 `tailscale status` 权限错误时改用 rootful 运行。
+
+进入容器确认：
+
+```bash
+tailscale status
+tailscale serve status
+```
+
+能看到宿主机的 tailnet 和现有 Serve 规则，就说明 socket 已经接通。
+
+#### 两个 DSH 使用不同端口
+
+host 网络下宿主机和容器共用同一套端口，不能让两个 DSH 都占 3080：
+
+```bash
+# 宿主机
+dsh --profile web --port 3080 --no-open
+
+# 容器内
+dsh --profile web --port 3081 --no-open
+```
+
+两个 DSH 各自使用自己的 `HOME` 和 profile；不要把宿主机的 `~/.dsh` 或
+`~/.dsh-mobile-remote` 挂进容器，否则实例状态和配对密钥会互相覆盖。
+
+两边都安装插件：
+
+```bash
+dsh plugin --profile web add "github:TDC-TangChaoBanLi/dsh_mobile_plugin"
+```
+
+插件会分别写自己的 profile 的 `connection.trustedHosts`，并各自启动 helper。两个插件
+看到的是同一个 Tailscale Serve 列表，分配 HTTPS 端口时会避开已经占用的端口：
+
+- 宿主机现有 helper 443、实例 8443；
+- 容器插件会自动使用 10000、20000 等空闲端口，不会覆盖宿主机的规则。
+
+用 `tailscale serve status` 可以同时看到两组规则。手机 App 里把宿主机和容器当作两台
+机器分别扫码配对；它们的 tailnet 主机名相同，但 helper 端口和配对密钥不同。
+
+#### 不使用 host 网络时
+
+如果容器必须使用 bridge 网络，宿主机上的 `tailscale serve` 目标会指向宿主机的
+`127.0.0.1`，而不是容器。DSH 默认只监听回环地址，所以 bridge 网络下仅发布端口还不够：
+需要在容器里把容器网卡的端口转发到回环，或者在容器内用 `--host` 指定容器网卡地址。
+下面假设已经能在宿主机执行 `curl http://127.0.0.1:3082/` 并得到 `401`：
+
+```bash
+# 容器：DSH 监听容器回环 3081；socat 在容器网卡 3082 上转发到它
+dsh --profile web --port 3081 --trusted-host <宿主机名>.<tailnet>.ts.net
+socat TCP-LISTEN:3082,fork,reuseaddr TCP:127.0.0.1:3081
+
+# 运行容器时发布 socat 的端口
+# -p 127.0.0.1:3082:3082
+
+# 宿主机：把容器的 3082 发布到一个未占用的 HTTPS 端口
+tailscale serve --bg --https=10000 http://127.0.0.1:3082
+```
+
+然后访问：
+
+```text
+https://<宿主机名>.<tailnet>.ts.net:10000/
+```
+
+这种方式只保证浏览器能打开容器里的 DSH，**没有**永久入口、App 扫码配对和通知，
+因为容器里的插件没有接上宿主机的 Tailscale。需要完整功能时仍应使用 host 网络加
+socket 的方式。
+
+#### 另一种方式：容器内单独运行 Tailscale
+
+也可以在 Ubuntu 容器里安装并登录 Tailscale，让容器成为 tailnet 里的另一个节点。
+功能上可行，但手机访问的是容器节点的主机名，不是宿主机的主机名；需要给容器
+`/dev/net/tun` 和相应权限，或在容器里使用 userspace 网络。只想复用宿主机 Tailscale
+时，不建议这样做。
 
 ### macOS
 

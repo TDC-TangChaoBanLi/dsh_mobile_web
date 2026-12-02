@@ -19,6 +19,7 @@
 - 会话事件：完成、异常、实例上下线、helper 启动。
 - Settings 页面：环境、接入、实例、helper、自启、凭证、清理、二维码。
 - trusted-host：通过 `configEditor` 自动写入 profile；支持关闭和手动降级。
+- 插件手动模式：看不到 Tailscale 的环境可以填写公网主机、helper HTTPS 端口和实例 HTTPS 端口；插件不调用 Tailscale，用这些值生成永久入口、直达链接和二维码。需在外部手动配置实例和 helper 两条 Serve 规则。
 - Linux systemd 用户单元自启；其他平台给出手动说明。
 - Android App：加密存储、扫码配对、仪表盘、WebView 访问、设置、通知。
 - WebView 兼容性：打开前检查系统 WebView 版本；页面空白时展示版本、地址和控制台错误；始终提供“在浏览器中打开”兜底。
@@ -35,7 +36,9 @@
 - 实例页顶栏压缩为 48dp，浏览器入口改为图标。
 - 首屏体验：显式使用 WebView HTTP 缓存（DSH 资源仍按 ETag 重新校验）；加载期间显示深色加载层，并等待 DSH 启动页消失后才显示 WebView，避免露出浅色启动页。
 - Windows Desktop 支持：插件支持 `tailscaleBin` 配置和 `DSH_MOBILE_TAILSCALE_BIN` 环境变量；helper 启动时设置 `ELECTRON_RUN_AS_NODE=1`，适配 Electron。
-- 前台 SSE 与 WorkManager 后台轮询。
+- 进程级 SSE 长连接：前台界面与后台前台服务共用，同一事件按 id 去重、游标持久化、断线按游标补发。
+- 后台及时通知：App 退到后台时启动 `specialUse` 前台服务，常驻一条低优先级通知，避免进程被冻结；120 秒无心跳主动重连；设置页提供忽略电池优化入口和启动失败原因。
+- WorkManager 每 15 分钟轮询 `/v1/events`，作为前台服务无法运行时的兜底。
 - 插件单元测试、App JVM 单元测试、release 签名脚本。
 
 ## 数据结构
@@ -51,23 +54,23 @@
 
 | 项 | 状态 |
 | --- | --- |
-| 插件 `node --test` | 本次通过（36 项） |
+| 插件 `node --test` | 本次通过（42 项） |
 | 插件隔离 DSH 启动 | 既有记录，本次未复验（临时 `DSH_HOME`，端口 3901；客户端模块出现在 boot manifest；API 200） |
 | 从 GitHub 安装 | 本次通过（临时 profile，不带提交号，安装默认分支；bundle 出现在 `--dump-config`） |
 | 真实 Tailscale 探测 | 既有记录，本次未复验（Running、tailnet 域名可读；helper 443 / 实例 8443） |
 | 真实 Serve 写入 | 既有记录，本次未复验（helper 443、实例 8443，规则已生效） |
 | 自动 trusted-host 写入 | 既有记录，本次未复验（可信 Host 返回 401、非法 Host 返回 403） |
 | 宿主 DSH 与容器 DSH 隔离 | 既有记录，本次未复验（只读检查；容器 PID 与端口未变化） |
-| App `./kotlin test` | 本次通过（28 项 JVM 单测） |
-| App `./kotlin build` | 本次通过 |
-| App release 构建与签名 | 本次通过（0.2.1 / versionCode 12；CN=DSH Mobile，包名 `com.dshmobile.app`，专用 keystore） |
+| App `./kotlin test` | 本次通过（31 项 JVM 单测） |
+| App `./kotlin build` | 本次通过（debug 与 release） |
+| App release 构建与签名 | 本次通过（0.2.2 / versionCode 13；CN=DSH Mobile，包名 `com.dshmobile.app`，专用 keystore） |
 | 真机 WebView 打开实例 | 既有记录（Honor Android 16 真机，WebView 158；0.1.7 页面正常渲染）；0.1.9 的加载层主题、设备刷新和 0.1.8 的弹层/双指缩放未在真机复验 |
 | 弹层与视口修正 | 未在真机复验；注入脚本已在桌面 Chromium 上通过样式表改写、菜单打开和锚点探针测试 |
 | 文档预览双指缩放 | 未在真机复验；注入脚本已在桌面 Chromium 上用模拟双指事件验证会派发 Ctrl + 滚轮 |
 | App 内 blob 下载桥 | 页面侧拦截、分块和字节还原已在桌面 Chromium + 模拟 Android 接口验证；MediaStore、存储权限和真机落盘未复验 |
 | 终端触摸滚动 | 注入脚本已在桌面 Chromium 上用合成触摸事件验证会派发正确方向的滚轮事件；真机 xterm 滚动手感未复验 |
 | 整屏对话框兜底 | 注入脚本已在桌面 Chromium 上验证 0×0 容器会恢复为视口尺寸，正常容器不被修改；真机设置页未复验 |
-| 真机相机 / 通知 / 后台行为 | 未验证 |
+| 真机相机 / 通知 / 后台行为 | 未验证（前台服务与通知链路仅通过编译和 JVM 单测） |
 | 真机系统返回键 | 本次通过（左右侧边栏返回聊天，聊天界面退到后台并保留页面） |
 | 真机紧凑顶栏与浏览器图标 | 本次通过（48dp 顶栏，浏览器入口为图标） |
 | Windows DSH Desktop | 未验证（本机没有 Windows Desktop 运行环境） |
@@ -75,7 +78,7 @@
 ## 交付产物
 
 - 插件：`plugins/dsh-mobile-remote/`（submodule；可本地 link 安装，也可从 GitHub 固定提交安装）。
-- 签名 APK：`dist/DSHMobile-0.2.1-release.apk` 和 `.sha256`；keystore 在 `android/keystore/`（别名 `dshmobile`，已被 gitignore）。
+- 签名 APK：`dist/DSHMobile-0.2.2-release.apk` 和 `.sha256`；keystore 在 `android/keystore/`（别名 `dshmobile`，已被 gitignore）。
 - 脚本：`tools/sign-android.sh`、`tools/verify-plugin.sh`、`tools/test-profile.sh`。
 - 文档：根目录 `README.md`、`docs/`、本文件，以及插件子仓库的 `docs/DETAIL.md`。
 
@@ -86,6 +89,7 @@
 - Windows/macOS 自启只提供手动说明，未实现一键命令。
 - 相机权限、通知点击、国产 ROM 后台行为尚未在真机上验证；WebView 打开实例已在 Honor Android 16 真机（WebView 158）上验证。
 - 0.2.1 的终端触摸滚动和整屏对话框兜底、0.2.0 的 blob 下载落盘、0.1.9 的加载层主题和设备状态刷新，以及 0.1.8 的视口单位修正、下拉菜单、工作区选择窗口和文档预览双指缩放尚未在真机上复验；真实 WebView 的视口单位是否被计算成 0、以及锚点探测结果需要装机确认。
+- 后台及时通知依赖系统允许前台服务运行并忽略电池优化；国产 ROM 还需要用户手动允许自启动和后台运行。前台服务、通知点击和 Doze 行为尚未在真机上验证。
 - App 内下载已覆盖 DSH 已有的 `blob:` 下载动作；文本预览工具栏没有新增可见下载按钮，图片/PDF/视频预览是否都有下载入口仍需真机确认。Android 8/9 的存储权限、MediaStore 落盘和大文件下载尚未真机复验。
 - Windows DSH Desktop 的插件安装、`tailscaleBin` 探测和 Electron helper 启动未在真实 Desktop 环境中验证；需要按文档在 Windows 上确认。
 - 永久链接依赖 helper 端口、配对密钥和 tailnet 域名；任一变化都需要重新扫码。
