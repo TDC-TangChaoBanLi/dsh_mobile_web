@@ -7,7 +7,8 @@
 | [architecture.md](architecture.md) | 三端职责、端口与数据流、多实例、trusted-host、状态目录 |
 | [install.md](install.md) | 前置条件、本地与 GitHub 安装、Tailscale、App 构建签名、验证命令 |
 | [access-and-token.md](access-and-token.md) | DSH token 生命周期、直达链接与永久链接、App 取 token、安全边界 |
-| [troubleshooting.md](troubleshooting.md) | App 白屏、401/403、TLS、helper、Serve、WebView 版本 |
+| [troubleshooting.md](troubleshooting.md) | App 白屏、下拉菜单与视口、401/403、TLS、helper、Serve、WebView 版本 |
+| [mobile-download-plan.md](mobile-download-plan.md) | App 内 blob 下载桥、存储位置与后续可见入口方案 |
 | [ai-note.md](ai-note.md) | 面向 AI 编程助手的开发经验与常见坑 |
 | [../IMPLEMENTATION.md](../IMPLEMENTATION.md) | 当前实现范围、验证状态与未验证项 |
 | [../plugins/dsh-mobile-remote/docs/DETAIL.md](../plugins/dsh-mobile-remote/docs/DETAIL.md) | 插件功能、配置、安全与限制 |

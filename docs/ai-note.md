@@ -92,10 +92,21 @@ sdk.dir=~/project/android-sdk
 - 版本唯一来源是 `android/androidApp/module.yaml` 的 `versionName` / `versionCode`。
 - WebView 访问实例，先向 helper 取 token URL。
 - DSH 0.2.2 前端产物使用 `Object.hasOwn`（Chrome 93）、`Array.prototype.at`（Chrome 92）和 class static block（Chrome 94）；WebView 低于 94 会白屏。
+- DSH 0.2.2 的 portaled 菜单使用 CSS 锚点定位（`anchor-name`、`position-anchor`、`anchor()`），需要 Chrome 125 及以上。低于 125 时页面能打开，但模型、权限、工作区等下拉菜单没有内容。App 用 `WebViewViewportFix.probe` 放置真实锚点和面板探测，失败时显示诊断卡片。
 - App 用 `WebView.getCurrentWebViewPackage()` 读取 WebView 版本；版本未知时不阻止加载，交给诊断。
 - `WebViewClient.onPageFinished` 后等待 5 秒，用 JS 检查 `#root` 是否为空，并把控制台错误一起展示。
 - `AndroidView` 的 `update` 不能拿 `view.url` 和目标 URL 比较。DSH 收到 token 后会 303 到干净地址，`view.url` 会变化，比较会导致重复加载。应只比较“请求加载的地址”。
-- 部分 Android 16 + WebView 158 设备上，`html, body, #root { height: 100% }` 和 `100vh` 会被计算成 0，而 `window.innerHeight` 仍是 729 左右。此时 DOM 已加载、可访问性树有文字，但屏幕只剩背景色。`WebViewViewportFix` 会在 `onPageCommitVisible` / `onPageFinished` 注入 `window.innerHeight` 像素高度，并监听 `resize`、`orientationchange` 和 `visualViewport.resize`。
+- 首次 `loadUrl` 必须等 WebView 有正宽高。部分 Android 16 + WebView 158 设备上，0 尺寸时初始化的视口会让 `html/body/#root { height: 100% }` 和 `100vh`/`100dvh` 一直是 0，而 `window.innerHeight` 正常；主框架可以靠像素高度恢复，但菜单和对话框会塌缩。`DshWebView` 在 `addOnLayoutChangeListener` 里调用 `ensureLoaded`，`WebViewViewportFix` 再把样式表里的 `vh`/`dvh`/`vw` 改写成 `--dsh-mobile-vh`/`--dsh-mobile-vw` 像素变量，并监听 `resize`、`orientationchange` 和 `visualViewport.resize`。
+- 文档预览的双指缩放由 `DocumentPinchZoom` 注入：只处理 `[data-document-zoom-scrollport]` 内的双指手势，按两指距离比例生成 Ctrl + 滚轮事件，复用 DSH 自己的 `ZoomViewport` 逻辑；不要打开 WebView 页面缩放。
+- App 的 `WebView` 关闭页面缩放（`setSupportZoom(false)`），并显式设置 `useWideViewPort = true`、`loadWithOverviewMode = false`，让页面按 `width=device-width` 布局。
+- 加载层和 WebView 底色必须使用 `MaterialTheme.colorScheme`，不能写死深色；`DshTheme` 在 Android 12 及以上使用动态取色，系统切换深浅色时要跟着变化。
+- 仪表盘进入页面和 App 回到前台时都会立即触发一次状态刷新，之后按 `refreshSeconds` 轮询；`refreshAll` 的 `refreshing` 标记要在 `finally` 里复位，避免取消后一直显示刷新中。
+- 实例离线是正常状态：`instance.offline` 不发送通知，只保留 `instance.online` 的上线提醒；仪表盘不再为不可达机器额外显示重复的连接提示卡片，机器卡片自身仍显示状态和错误原因。
+- DSH 的下载动作会创建 `blob:` 地址并点击带 `download` 的 `<a>`。`WebView.setDownloadListener` 收不到这种地址；`BlobDownloadBridge` 同时拦截真实点击和程序化 `anchor.click()`，只接管 `blob:`/`data:`，按 256 KiB 分块 Base64 交给 Android。普通 HTTP/HTTPS 仍走 `DownloadManager`。
+- 下载桥每次 WebView 创建生成随机令牌，所有 `@JavascriptInterface` 方法都校验；临时文件放在应用外部下载目录；Android 10 及以上用 `MediaStore.Downloads`，Android 8/9 用公共下载目录或应用外部目录。文件名由 `DownloadNames` 清洗，重名在扩展名前追加序号，单文件上限 1 GB。
+- 不要在 `DownloadListener` 里处理 `blob:`；它不会触发。也不要一次性把整个文件转成 Base64 字符串，大文件会 OOM。
+- xterm 终端用自定义滚动容器和 wheel 事件滚动历史；`TerminalTouchScroll` 在 `[data-sidebar-terminal] .xterm` 上关闭原生触摸平移，把单指纵向位移换算成 `WheelEvent` 派发给 `.xterm-scrollable-element`。方向是手指下滑 → `deltaY` 为负（看更早历史）。不要改 `.xterm` 的输入或双指手势。
+- 设置页和 Modal 通过 Portal 挂到 `body`，窄视口下用绝对/固定定位铺满屏幕。布局视口为 0 时容器会得到 0×0，点击看似没反应。`OverlayViewportFix` 只处理 `body` 下包含 `role="dialog"` 的容器：尺寸近 0 时用 `innerWidth/innerHeight` 固定，正常尺寸不改。
 - 调试 WebView 时，可以临时在 release 构建中强制调用 `WebView.setWebContentsDebuggingEnabled(true)`，安装后执行 `adb forward tcp:9222 localabstract:webview_devtools_remote_<pid>`，用 `curl http://127.0.0.1:9222/json` 拿页面 URL，用 CDP 的 `Runtime.evaluate` 和 `Page.captureScreenshot` 检查 DOM、CSS 和渲染结果。诊断完要恢复为仅调试版开启。
 - 401 时重新取 token 并重载，最多两次；403 提示 trusted-host；TLS 错误提示证书。
 - App 始终提供“在浏览器中打开”兜底；桌面浏览器和 WebView 版本可能不同。
