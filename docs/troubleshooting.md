@@ -272,6 +272,35 @@ tailscale serve status
 6. 某些厂商 WebView 不读取用户安装的 CA；Tailscale 使用公开可信证书，通常不需要手动安装 CA。
 7. 浏览器能打开但 WebView 不能时，优先更新 WebView，或直接用浏览器。
 
+## 电脑打不开 tailnet 地址
+
+现象：在运行 DSH 的电脑上，浏览器打不开 `https://<tailnet-host>:<端口>` 或永久入口，但 `tailscale status` 显示 `Running` 或 `Connected`，手机有时反而能打开。
+
+常见原因是电脑上的 VPN 或代理接管了 HTTPS 请求，把 `.ts.net` 域名发给了代理服务器；代理通常无法解析 MagicDNS，也访问不到 tailnet。
+
+处理：
+
+1. 临时退出或关闭系统 VPN/代理，再刷新浏览器。Windows 在 **设置 → 网络和 Internet → 代理**，macOS 在 **系统设置 → 网络 → 代理**；能打开就说明是代理分流问题。
+2. 必须保留代理时，在代理软件的分流规则中把 `*.ts.net`（或具体的 `<tailnet-host>`）设为直连（DIRECT）。
+3. 如果代理支持按 IP 分流，同时把 `100.64.0.0/10` 设为直连；这是 Tailscale 节点地址所在的网段。
+4. 浏览器有独立代理设置时（例如 Firefox），在“不使用代理”列表中加入 `<tailnet-host>` 或 `.ts.net`。Chrome、Edge 一般跟随系统代理。
+5. 代理如果启用了远程 DNS，确保 `.ts.net` 不走远程 DNS，否则本地解析不到 MagicDNS 名称。
+6. 改完后重启浏览器。Windows 可以执行 `ipconfig /flushdns`，Linux 可以重启浏览器或清理 DNS 缓存。
+7. 仍然打不开时，检查域名解析和证书：
+
+```bash
+# Windows
+nslookup <tailnet-host>
+
+# Linux
+getent hosts <tailnet-host>
+
+tailscale status
+tailscale cert <tailnet-host>
+```
+
+应该能解析到 `100.x.x.x` 的 Tailscale 地址，并且 `tailscale cert` 能成功。解析不到或证书失败时，按上一节和 Tailscale 控制台检查。
+
 ## helper 不可达
 
 现象：仪表盘显示机器不可达，或者永久链接返回 503 / 连接失败。
@@ -292,7 +321,7 @@ curl -H "Authorization: Bearer <secret>" https://<tailnet-host>/v1/status
 常见原因：
 
 - helper 没有启动：在插件页面点“重启 helper”。
-- helper 端口被占用：插件会从 `39765` 向后找空闲端口；看页面显示的端口。
+- helper 端口被占用：插件会优先复用上次的本地端口；被占用时由 helper 自动改用系统分配的空闲端口，并把实际端口写入状态目录的 `helper.json`。以页面“helper 本地端口”显示的值为准；端口变化后要同步更新手动 Serve 规则。
 - DSH 以 systemd 服务运行且 `KillMode=control-group`：插件拉起的 helper 会随服务停止。启用 helper 自启单元，或把服务改为 `KillMode=process`。
 - helper 崩溃：看状态目录下的 `helper.log`。
 - 防火墙或 Tailscale ACL 阻止了访问。
@@ -311,7 +340,7 @@ tailscale serve status
 - Windows：`tailscale serve` 写权限不足。先在普通 PowerShell 里测试；如果出现 `access denied`，用管理员 PowerShell 执行同样的 Serve 命令，或让 DSH 以管理员权限运行。DSH Desktop 不需要默认以管理员运行，先让插件尝试。
 - Windows Desktop：页面显示 `tailscale-missing`，通常是 `tailscale.exe` 不在 PATH 和标准目录。设置 `tailscaleBin` 或用户环境变量 `DSH_MOBILE_TAILSCALE_BIN`，然后完全退出并重新启动 Desktop。
 - Windows Desktop：helper 启动失败。插件已用 `ELECTRON_RUN_AS_NODE=1` 让 Electron 以 Node 方式运行 helper；如果 Electron 的 fuses 禁止该模式，需要用 Node 手动启动 helper，或改用 `dsh web`。
-- WSL：插件在 WSL 内找不到 `tailscale`，或者 Tailscale 只安装在 Windows。请在 WSL 内安装 Linux 版 Tailscale，或把 DSH 放到 Windows 上运行。
+- WSL：插件在 WSL 内找不到 `tailscale`，或者 Tailscale 只安装在 Windows。优先在 WSL 内安装 Linux 版 Tailscale；只用 Windows Tailscale 时，按 [安装与配置：手动配置](install.md#五手动配置看不到-tailscale-时) 为实例和 helper 各写一条 Serve 规则。
 - 目标端口被别的 Serve 规则占用；插件会自动换端口，不会覆盖别人的规则。
 - DSH 的 `3080` 被占用：DSH 不会自动换端口，启动会失败。用 `--port 0` 让系统分配空闲端口，或显式指定一个空闲端口；插件会读取实际端口并更新 Serve 目标。
 - 端口被 Tailscale 拒绝；插件会尝试下一个候选端口，超过次数后报告失败。先确认控制台 DNS 页面已启用 MagicDNS 和 HTTPS 证书（<https://login.tailscale.com/admin/dns>）。
@@ -371,7 +400,7 @@ WorkManager 只是兜底：它的周期任务最小间隔是 15 分钟，而且�
 - 是否把 DSH Mobile 排除在 Tailscale 的按应用代理之外。Android 的 Tailscale 可以按应用分流，App 必须在允许列表内。
 - 手机是否能打开 `https://<tailnet-host>`；打不开时先解决网络，不要先改 App。
 - 机器名是否变化；变化后旧永久链接会失效，需要重新扫码。
-- 是否在容器或 WSL 里运行 DSH：容器内的 `HOME` 与宿主机不同，插件按 `HOME` 隔离状态，不会操作宿主机的 Tailscale。
+- 是否在容器或 WSL 里运行 DSH：默认不会跨环境操作宿主机 Tailscale。容器需要按 [安装与配置：Linux 容器](install.md#一电脑安装-tailscale) 挂载宿主机的 Tailscale socket 和 CLI；WSL 优先在 WSL 内安装 Tailscale，或使用手动配置。
 
 ## 多实例问题
 

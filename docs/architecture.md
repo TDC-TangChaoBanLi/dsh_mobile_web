@@ -10,12 +10,16 @@ DSH Mobile 把一台机器上的 DSH 实例发布到同一个 Tailscale tailnet�
 - 不修改 DSH 核心；插件通过 DSH 的 Web 服务器路由、连接服务和配置编辑器扩展。
 - 每台机器独立工作，机器之间没有依赖。
 
-## 三端职责
+## 组件与职责
 
-| 端 | 位置 | 职责 |
+整条链路由 **DSH + 本插件 + Tailscale + App** 组成。一台电脑上通常是 1 个 DSH 实例和 1 个 helper。
+
+| 组件 | 位置 | 职责 |
 | --- | --- | --- |
+| DSH | 每台机器 | 提供 Web 界面，默认只监听回环地址 |
 | 插件 | 每台机器的 DSH 进程内 | 探测 Tailscale、分配端口、写入和撤销 Serve 规则、登记实例、维护 helper、采集事件 |
 | helper | 每台机器上的独立 Node 进程 | 脱离 DSH 存活；对外提供状态、token、事件流和永久入口重定向 |
+| Tailscale | 每台机器和手机 | 提供加密隧道和 Serve 端口映射 |
 | App / 手机浏览器 | 手机 | 读取 helper 状态、打开 DSH Web UI；App 额外提供仪表盘与通知 |
 
 ```mermaid
@@ -41,11 +45,24 @@ flowchart LR
     T -- "加密隧道" --> H
 ```
 
+## 四个端口
+
+一个 DSH 实例配一个 helper 时，整条链路有四个关键端口：
+
+| 端口 | 默认值 | 监听位置 | 手机能否直接访问 |
+| --- | --- | --- | --- |
+| DSH 本地端口 `p_dsh` | 3080 | 电脑回环地址 | 否 |
+| helper 本地端口 `p_helper_http` | 39765 | 电脑回环地址 | 否 |
+| 实例 HTTPS 端口（映射后）`p_instance` | 8443 | Tailscale Serve | 是 |
+| helper HTTPS 端口（映射后）`p_helper_https` | 443 | Tailscale Serve | 是 |
+
+两个本地端口只在本机监听；两个 HTTPS 端口是映射后的端口，手机直接访问，必须不同。增加 DSH 实例时，helper 仍然只有一个，实例 HTTPS 端口按实例增加。
+
 ## 端口与 Serve 映射
 
 DSH 默认只监听回环地址。插件读取 DSH 的实际监听端口，记作 `p_dsh`，再为 helper 和每个实例分配独立的 HTTPS 端口：
 
-- helper 的回环 HTTP 端口记作 `p_helper_http`，默认从 `39765` 开始，冲突时依次加一。
+- helper 的回环 HTTP 端口记作 `p_helper_http`，优先使用上次保存的值（初始为 `39765`）。如果该端口被占用，helper 自己改绑操作系统分配的空闲端口，并把实际端口写入 `helper.json`；多个 DSH 实例共享同一状态目录时，启动过程由 `locks/helper.lock` 串行化，后启动的实例直接复用已经运行的 helper。
 - helper 对外的 HTTPS 端口记作 `p_helper_https`。
 - 每个实例对外的 HTTPS 端口记作 `p_instance`。
 
@@ -86,8 +103,9 @@ dsh --profile web --port 0
 - 每个实例的心跳记录包含 `dshPort`，默认每 10 秒更新一次；
 - Serve 对账默认每 30 秒执行一次，DSH 启动时也会立即执行；
 - 对账时如果发现实例的 `dshPort` 变化，会把对应 HTTPS 端口的代理目标改成新端口；
-- 对外 HTTPS 端口如果保持不变，永久入口和二维码继续可用；
-- 如果外部 HTTPS 端口因冲突必须变化，旧二维码和旧永久入口会失效，需要重新配对。
+- helper 的 HTTPS 端口保持不变时，永久入口和二维码继续可用；
+- 如果 helper 的 HTTPS 端口因冲突必须变化，旧二维码和旧永久入口会失效，需要重新配对。
+- 如果只是实例的 HTTPS 端口变化，旧直达链接会失效，但永久入口和二维码仍然可用；helper 会跳转到新的实例地址。
 
 手动设置 `tailscaleBin` 只决定插件调用哪个 `tailscale` 可执行文件，不改变、也不固定任何端口。端口仍由 DSH 实际监听端口和插件自动分配逻辑决定。
 

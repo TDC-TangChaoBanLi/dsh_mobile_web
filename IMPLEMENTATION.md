@@ -19,7 +19,7 @@
 - 会话事件：完成、异常、实例上下线、helper 启动。
 - Settings 页面：环境、接入、实例、helper、自启、凭证、清理、二维码。
 - trusted-host：通过 `configEditor` 自动写入 profile；支持关闭和手动降级。
-- 插件手动模式：看不到 Tailscale 的环境可以填写公网主机、helper HTTPS 端口和实例 HTTPS 端口；插件不调用 Tailscale，用这些值生成永久入口、直达链接和二维码。需在外部手动配置实例和 helper 两条 Serve 规则。
+- 插件手动模式：看不到 Tailscale 的环境可以填写公网主机、helper 和实例的映射后 HTTPS 端口；插件自动识别 DSH 本地端口、自动为 helper 选择空闲本地端口并生成两条 Serve 命令。插件不调用 Tailscale，用这些值生成永久入口、直达链接和二维码。需在外部手动配置实例和 helper 两条 Serve 规则。
 - Tailscale 控制台提示：插件设置页新增配置卡片，给出控制台、DNS、Machines 和 Access controls 的直达链接，以及 MagicDNS、HTTPS 证书、DNS 名称和 ACL 的分步说明；安装文档同步补充。
 - Linux systemd 用户单元自启；其他平台给出手动说明。
 - Android App：加密存储、扫码配对、仪表盘、WebView 访问、设置、通知。

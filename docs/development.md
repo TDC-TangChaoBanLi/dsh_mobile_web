@@ -17,7 +17,7 @@
 - Android App 构建与结构：[android/README.md](../android/README.md)
 - 开发经验和常见坑：[ai-note.md](ai-note.md)
 - 架构与数据流：[architecture.md](architecture.md)
-- 插件功能、配置和安全：[插件 DETAIL](../plugins/dsh-mobile-remote/docs/DETAIL.md)
+- 插件原理、四个端口、Windows/Linux/容器/WSL 教程、手动配置和安全：[插件 DETAIL](https://github.com/TDC-TangChaoBanLi/dsh_mobile_plugin/blob/main/docs/DETAIL.md)
 - 当前实现范围与验证状态：[IMPLEMENTATION.md](../IMPLEMENTATION.md)
 
 ## 系统权限与高级部署
@@ -131,13 +131,11 @@ tailscale status
 
 同一台 Windows 机器上可以同时存在 Windows 和 WSL 两个 tailnet 节点，这是正常的。只要手机能访问 WSL 节点即可。
 
-#### 方案 B：只用 Windows 上的 Tailscale，手动 Serve（仅浏览器临时访问）
+#### 方案 B：只用 Windows 上的 Tailscale（手动配置）
 
-如果 WSL 内不能安装或登录 Tailscale，可以让 Windows 上的 Tailscale Serve 代理到 WSL 的 DSH 端口。这个方式需要手动维护，**没有**自动永久入口、App 扫码配对和通知：插件在 WSL 内执行，看不到 Windows 的 `tailscaled`，也不会替 Windows 写 Serve 规则。
+如果 WSL 内不能安装或登录 Tailscale，可以让 Windows 上的 Tailscale Serve 代理到 WSL 的 DSH 和 helper。插件在 WSL 内看不到 Windows 的 `tailscaled`，所以 **Serve 规则要手动写、手动更新**；但永久入口、App 扫码配对和通知仍然可用，前提是实例和 helper 两条规则都存在。
 
-同时运行 Windows DSH Desktop 时，Windows 自身通常已经占用 3080；WSL 里的 `dsh web` 请改用 3081 等不同端口。否则 Windows 的 `127.0.0.1:3080` 是 Windows DSH，不是 WSL。
-
-插件 0.2.0 起提供手动模式：在插件页面填写公网主机名、helper HTTPS 端口和当前实例 HTTPS 端口，插件会用这些值生成永久入口、直达链接和二维码，不再要求 WSL 内能执行 `tailscale`。手动模式仍然需要你在 Windows 上同时配置**实例和 helper 两条** Serve 规则；只配置实例端口时二维码会生成，但 App 配对会失败。
+同时运行 Windows DSH Desktop 时，Windows 自身通常已经占用 3080；WSL 里的 `dsh web` 请改用 3081 等不同端口，后面的 `3080` 也要跟着改。否则 Windows 的 `127.0.0.1:3080` 是 Windows DSH，不是 WSL。
 
 1. 在 **WSL 终端**用一个固定端口启动 DSH，并把 Windows 节点的主机名加入 trusted-host：
 
@@ -145,7 +143,7 @@ tailscale status
 dsh --profile web --port 3080 --trusted-host <windows-tailnet-host>
 ```
 
-`<windows-tailnet-host>` 是 Windows 节点在 Tailscale 中的完整域名，例如 `xxx.tailxxxx.ts.net`。
+`<windows-tailnet-host>` 是 Windows 节点在 Tailscale 中的完整域名，例如 `xxx.tailxxxx.ts.net`。插件启用手动模式后也会自动写 trusted-host，首次启动加这个参数更稳妥。
 
 2. 在 **Windows PowerShell** 中确认 Windows 能访问 WSL 的端口：
 
@@ -161,43 +159,45 @@ wsl hostname -I
 
 然后把下面命令里的 `127.0.0.1` 换成 WSL 的 IP。WSL 的 IP 在重启后可能变化；需要稳定地址时，优先使用方案 A。
 
-3. 在 **Windows PowerShell** 中添加 Serve（普通用户失败时用管理员 PowerShell）：
+3. 在 DSH 的 **Settings → DSH 移动端**手动模式卡片中填写并保存：
+
+- 公网主机名：Windows 节点的 tailnet 主机名；
+- helper HTTPS 端口：例如 `443`；
+- 当前实例 HTTPS 端口：例如 `8443`。
+
+两个 HTTPS 端口是 Tailscale Serve **映射后**的端口，必须不同，不是本地端口。
+
+4. 页面会显示 helper 本地端口和 DSH 本地端口。在 **Windows PowerShell** 中添加两条 Serve 规则（普通用户失败时用管理员 PowerShell）：
 
 ```powershell
-& "C:\Program Files\Tailscale\tailscale.exe" serve --bg --https=8443 http://127.0.0.1:3080
+& "C:\Program Files\Tailscale\tailscale.exe" serve --bg --https=<helper HTTPS 端口> http://127.0.0.1:<helper 本地端口>
+& "C:\Program Files\Tailscale\tailscale.exe" serve --bg --https=<实例 HTTPS 端口> http://127.0.0.1:<DSH 本地端口>
 ```
 
-4. 在手机浏览器打开：
+端口以页面显示的值为准，不要照抄示例。如果第 2 步只能用 WSL 地址访问，把命令里的 `127.0.0.1` 换成 WSL 地址。
 
-```text
-https://<windows-tailnet-host>:8443/
-```
+5. 回到插件页面点“重新检测”，确认二维码和永久入口出现。手机访问 **Windows 节点**的 tailnet 主机名。
 
-不带 token 时会看到 `401`。要进入 DSH，使用 WSL 中 `dsh web` 启动日志打印的 token URL，把主机和端口替换成 Windows 的 tailnet 地址：
-
-```text
-http://127.0.0.1:3080/?token=<token>
-  -> https://<windows-tailnet-host>:8443/?token=<token>
-```
-
-DSH 重启后 token 会变化，需要重新复制。这个模式没有永久入口，因为插件在 WSL 里看不到 Windows 的 Tailscale，无法生成实例的 `accessUrl` 和二维码。
-
-5. 清理手动规则：
+6. 清理手动规则：
 
 ```powershell
-& "C:\Program Files\Tailscale\tailscale.exe" serve --https=8443 off
+& "C:\Program Files\Tailscale\tailscale.exe" serve --https=<helper HTTPS 端口> off
+& "C:\Program Files\Tailscale\tailscale.exe" serve --https=<实例 HTTPS 端口> off
 ```
 
-需要 App 扫码、永久入口、helper 通知时，使用方案 A，或者把 DSH 放到 Windows 上运行。
+helper 本地端口变化后，要同步修改第一条 Serve 规则。更完整的字段说明和操作步骤见 [安装与配置：手动配置](install.md#五手动配置看不到-tailscale-时)。
 
-### 容器（Docker / Podman，Linux 宿主机）
+### Linux 容器
 
 当 DSH 跑在 Ubuntu 容器里、Tailscale 跑在 Fedora 宿主机上时，插件在容器内默认找不到
 `tailscale`，也无法操作宿主机的 Serve。推荐让容器**共享宿主机网络**，并把宿主机的
 Tailscale 控制 socket 和 CLI 挂进容器；这样容器里的插件仍然是在操作宿主机的
 Tailscale，但两边的 DSH、helper 和 Serve 规则各自独立。
 
-#### 推荐方式：host 网络 + Tailscale socket
+如果容器有自己独立的 Tailscale 节点需求，也可以选择在容器内安装并登录 Tailscale，见
+后面的“另一种方式：容器内单独运行 Tailscale”。
+
+#### 推荐方式：使用宿主机 Tailscale（host 网络 + socket）
 
 在 Fedora 宿主机确认 socket：
 
@@ -225,9 +225,14 @@ Docker 把 `podman` 换成 `docker` 即可。几个关键点：
   `http://127.0.0.1:<端口>` 才能到达容器；
 - `--security-opt label=disable` 用于绕过 Fedora SELinux 对挂载 Unix socket 的限制；
   容器只应运行可信镜像；
+- `/usr/bin/tailscale` 是常见路径，但不同发行版可能不同。宿主机用 `command -v tailscale`
+  确认，再替换挂载源路径；
 - 如果宿主机 socket 不在标准路径，先 `readlink -f` 找到实际路径再挂载；
+- 使用宿主机 socket 时，**不要在容器里执行 `tailscale up`**，容器只是借用宿主机的
+  Tailscale，不需要第二个 tailscaled；
 - 容器以 root 运行时最容易通过 Tailscale 的操作员检查。rootless Podman 需要额外处理
-  UID 映射和 operator，遇到 `tailscale status` 权限错误时改用 rootful 运行。
+  UID 映射和 operator；遇到 `tailscale status` 权限错误时，可以在宿主机执行
+  `sudo tailscale set --operator=$USER` 后改用 rootful 运行，或确认容器用户能访问 socket。
 
 进入容器确认：
 
@@ -293,9 +298,10 @@ tailscale serve --bg --https=10000 http://127.0.0.1:3082
 https://<宿主机名>.<tailnet>.ts.net:10000/
 ```
 
-这种方式只保证浏览器能打开容器里的 DSH，**没有**永久入口、App 扫码配对和通知，
-因为容器里的插件没有接上宿主机的 Tailscale。需要完整功能时仍应使用 host 网络加
-socket 的方式。
+上面的示例只转发了 DSH，没有转发 helper，所以只能临时用浏览器打开实例，**没有**永久入口
+和 App 扫码配对。要让 App 配对和通知也工作，需要再转发 helper 的本地端口，并在插件页面
+使用手动模式填写宿主机可达的地址和两个映射端口。需要完整自动能力时，仍应使用 host 网络
+加 socket 的方式。
 
 #### 另一种方式：容器内单独运行 Tailscale
 
@@ -411,7 +417,7 @@ dsh plugin --profile web remove dsh-mobile-remote
 | `settings.autoStartHelper` | `true` | DSH 启动时自动拉起 helper，并在 helper 失联时重启 |
 | `settings.heartbeatMs` | `10000` | 实例心跳间隔，单位毫秒，最小 2000；决定 token URL 刷新速度 |
 | `settings.preferredHelperHttpsPorts` | `[443, 8443, 10000]` | helper 对外 HTTPS 端口的候选顺序 |
-| `ports.helperHttp` | `39765` | helper 回环 HTTP 端口，冲突时自动后移 |
+| `ports.helperHttp` | `39765` | helper 回环 HTTP 端口；优先复用上次端口，被占用时由 helper 自动改用系统分配的空闲端口，并把实际端口写回 |
 | `ports.helperHttps` | 自动分配 | helper 对外 HTTPS 端口 |
 | `ports.instances` | 自动分配 | 每个实例的对外 HTTPS 端口 |
 
@@ -472,6 +478,8 @@ tailscale serve status
 ```
 
 插件不会使用 `tailscale serve reset`。它只撤销自己记录过、且目标仍然匹配的规则；其他工具写入的规则会保留。
+
+如果电脑上的浏览器打不开 `https://<tailnet-host>:<端口>`，但 `tailscale status` 正常，先检查 VPN/代理是否接管了 `.ts.net`：把 `*.ts.net` 或具体主机名设为直连，支持按 IP 分流时把 `100.64.0.0/10` 也设为直连。完整步骤见 [排障：电脑打不开 tailnet 地址](troubleshooting.md#电脑打不开-tailnet-地址)。
 
 ## 构建 Android App
 

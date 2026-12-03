@@ -84,7 +84,7 @@ sdk.dir=~/project/android-sdk
 - `ctx.connection.requestRejection(req)` 复用 DSH 的 Host/Origin 和 cookie 准入。
 - `ctx.webServer.port` 是 DSH 实际监听端口。
 - `ctx.get('configEditor')` 用于持久化配置；没有时要在页面提供手动降级。
-- 插件手动模式保存在 `config.json` 的 `settings.manual`：`enabled`、`host`、`helperHttpsPort`、`instanceHttpsPorts`。启用后 `ServeManager` 不调用 Tailscale，`InstanceReporter` 用这些值生成 `accessUrl`，API 生成永久链接和二维码。手动模式仍需用户自己配置实例和 helper 两条 Serve 规则，否则二维码不可用。
+- 插件手动模式保存在 `config.json` 的 `settings.manual`：`enabled`、`host`、`helperHttpsPort`、`instanceHttpsPorts`。其中两个 HTTPS 端口都是映射后的对外端口，不是本地端口；本地 helper 端口由 helper 自动绑定并在 `helper.json` 中公布，DSH 本地端口来自 `ctx.webServer.port`。启用后 `ServeManager` 不调用 Tailscale，`InstanceReporter` 用这些值生成 `accessUrl`，API 生成永久链接和二维码。手动模式仍需用户自己配置实例和 helper 两条 Serve 规则，否则二维码不可用。
 - 插件页面用 `fetch('/dsh-mobile/api/state')` 和 `/dsh-mobile/api/action`，依赖 DSH 的 cookie 认证。
 
 ## Android 事实
