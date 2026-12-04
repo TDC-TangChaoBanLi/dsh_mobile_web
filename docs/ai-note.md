@@ -84,14 +84,27 @@ sdk.dir=~/project/android-sdk
 - `ctx.connection.requestRejection(req)` 复用 DSH 的 Host/Origin 和 cookie 准入。
 - `ctx.webServer.port` 是 DSH 实际监听端口。
 - `ctx.get('configEditor')` 用于持久化配置；没有时要在页面提供手动降级。
-- 插件手动模式保存在 `config.json` 的 `settings.manual`：`enabled`、`host`、`helperHttpsPort`、`instanceHttpsPorts`。其中两个 HTTPS 端口都是映射后的对外端口，不是本地端口；本地 helper 端口由 helper 自动绑定并在 `helper.json` 中公布，DSH 本地端口来自 `ctx.webServer.port`。启用后 `ServeManager` 不调用 Tailscale，`InstanceReporter` 用这些值生成 `accessUrl`，API 生成永久链接和二维码。手动模式仍需用户自己配置实例和 helper 两条 Serve 规则，否则二维码不可用。
+- 单端口网关配置保存在 `config.json` 的 `settings.gateway`；实例路径在 `settings.instancePaths`；接入方式在 `settings.routes`。旧 `settings.manual` 只作为迁移输入，会转成一条 `external` 接入方式。
 - 插件页面用 `fetch('/dsh-mobile/api/state')` 和 `/dsh-mobile/api/action`，依赖 DSH 的 cookie 认证。
+
+### 单端口网关
+
+- 所有公网入口只指向 `127.0.0.1:39770` 的内置网关；DSH/helper 只监听回环地址。
+- 路径：`/dsh/v1` 是第一个实例，`/dsh/v1/p` 是 helper；实例按 `v1`、`v2` 持久化。
+- 内置网关在转发前去掉 `/dsh/vN` 前缀；helper 不剥前缀，由 helper 按 `settings.helperBasePath` 自己处理。
+- 网关 Basic Auth 占用 `Authorization`，所以 helper 通过网关时用 `X-DSH-Mobile-Secret`；网关转发前删除 `Authorization`，DSH 路由再删除机器密钥。
+- 无凭据访问 `/dsh/v1/` 必须是 401；返回 200 表示认证漏配，插件应禁用公共入口。
+- 网关由 `GatewaySupervisor` 作为独立 Node 进程启动和守护；插件写 `gateway.json` 并探测，不依赖外部反向代理。
 
 ## Android 事实
 
 - App 是 Kotlin Toolchain + Jetpack Compose 单模块应用，包名 `com.dshmobile.app`。
 - 版本唯一来源是 `android/androidApp/module.yaml` 的 `versionName` / `versionCode`。
 - WebView 访问实例，先向 helper 取 token URL。
+- `MachineConfig` 支持多个 `endpoints`；扫码一个入口后从 `/v1/status` 的 `machine.routes` 自动发现其他入口；切换入口不需要重新扫码。
+- 网关密码存在 `MachineConfig.authUser/authPassword`（Keystore 加密）；HelperApi 有网关凭据时发送 Basic + `X-DSH-Mobile-Secret`，否则退回 Bearer。
+- `PairingLinkCodec` 同时接受旧 `/p/<secret>/` 和新 `/dsh/v1/p/<secret>/`；新链接的 `baseUrl` 含 `/dsh/v1/p`。
+- WebView 用 `setHttpAuthUsernamePassword` 和 `onReceivedHttpAuthRequest` 处理网关 Basic Auth；真机需验证子资源和 WebSocket。
 - DSH 0.2.2 前端产物使用 `Object.hasOwn`（Chrome 93）、`Array.prototype.at`（Chrome 92）和 class static block（Chrome 94）；WebView 低于 94 会白屏。
 - DSH 0.2.2 的 portaled 菜单使用 CSS 锚点定位（`anchor-name`、`position-anchor`、`anchor()`），需要 Chrome 125 及以上。低于 125 时页面能打开，但模型、权限、工作区等下拉菜单没有内容。App 用 `WebViewViewportFix.probe` 放置真实锚点和面板探测，失败时显示诊断卡片。
 - App 用 `WebView.getCurrentWebViewPackage()` 读取 WebView 版本；版本未知时不阻止加载，交给诊断。

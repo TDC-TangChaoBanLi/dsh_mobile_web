@@ -17,7 +17,7 @@
 - Android App 构建与结构：[android/README.md](../android/README.md)
 - 开发经验和常见坑：[ai-note.md](ai-note.md)
 - 架构与数据流：[architecture.md](architecture.md)
-- 插件原理、四个端口、Windows/Linux/容器/WSL 教程、手动配置和安全：[插件 DETAIL](https://github.com/TDC-TangChaoBanLi/dsh_mobile_plugin/blob/main/docs/DETAIL.md)
+- 插件原理、单端口路径、内置网关、Windows/Linux/容器/WSL 教程和安全：[插件 DETAIL](https://github.com/TDC-TangChaoBanLi/dsh_mobile_plugin/blob/main/docs/DETAIL.md)
 - 当前实现范围与验证状态：[IMPLEMENTATION.md](../IMPLEMENTATION.md)
 
 ## 系统权限与高级部署
@@ -131,177 +131,17 @@ tailscale status
 
 同一台 Windows 机器上可以同时存在 Windows 和 WSL 两个 tailnet 节点，这是正常的。只要手机能访问 WSL 节点即可。
 
-#### 方案 B：只用 Windows 上的 Tailscale（手动配置）
+#### 方案 B：WSL 里没有 Tailscale
 
-如果 WSL 内不能安装或登录 Tailscale，可以让 Windows 上的 Tailscale Serve 代理到 WSL 的 DSH 和 helper。插件在 WSL 内看不到 Windows 的 `tailscaled`，所以 **Serve 规则要手动写、手动更新**；但永久入口、App 扫码配对和通知仍然可用，前提是实例和 helper 两条规则都存在。
+当前插件只通过本机内置网关发布，不再要求手写两条 Serve 规则。如果 WSL 里不能安装 Tailscale，可以把内置网关 和 Tailscale 放在 Windows，DSH 在 WSL 里监听 Windows 能访问的地址；或者直接在 WSL 里安装 Tailscale。
 
-同时运行 Windows DSH Desktop 时，Windows 自身通常已经占用 3080；WSL 里的 `dsh web` 请改用 3081 等不同端口，后面的 `3080` 也要跟着改。否则 Windows 的 `127.0.0.1:3080` 是 Windows DSH，不是 WSL。
-
-1. 在 **WSL 终端**用一个固定端口启动 DSH，并把 Windows 节点的主机名加入 trusted-host：
-
-```bash
-dsh --profile web --port 3080 --trusted-host <windows-tailnet-host>
-```
-
-`<windows-tailnet-host>` 是 Windows 节点在 Tailscale 中的完整域名，例如 `xxx.tailxxxx.ts.net`。插件启用手动模式后也会自动写 trusted-host，首次启动加这个参数更稳妥。
-
-2. 在 **Windows PowerShell** 中确认 Windows 能访问 WSL 的端口：
+Windows 上的网关固定为 `http://127.0.0.1:39770`，Tailscale 只写一条规则：
 
 ```powershell
-curl.exe -s -o NUL -w "%{http_code}`n" http://127.0.0.1:3080/
+& "C:\Program Files\Tailscale\tailscale.exe" serve --bg --https=443 http://127.0.0.1:39770
 ```
 
-返回 `401` 说明 Windows 已经能连到 WSL 里的 DSH。返回 `000` 时，先查 WSL 的地址：
-
-```powershell
-wsl hostname -I
-```
-
-然后把下面命令里的 `127.0.0.1` 换成 WSL 的 IP。WSL 的 IP 在重启后可能变化；需要稳定地址时，优先使用方案 A。
-
-3. 在 DSH 的 **Settings → DSH 移动端**手动模式卡片中填写并保存：
-
-- 公网主机名：Windows 节点的 tailnet 主机名；
-- helper HTTPS 端口：例如 `443`；
-- 当前实例 HTTPS 端口：例如 `8443`。
-
-两个 HTTPS 端口是 Tailscale Serve **映射后**的端口，必须不同，不是本地端口。
-
-4. 页面会显示 helper 本地端口和 DSH 本地端口。在 **Windows PowerShell** 中添加两条 Serve 规则（普通用户失败时用管理员 PowerShell）：
-
-```powershell
-& "C:\Program Files\Tailscale\tailscale.exe" serve --bg --https=<helper HTTPS 端口> http://127.0.0.1:<helper 本地端口>
-& "C:\Program Files\Tailscale\tailscale.exe" serve --bg --https=<实例 HTTPS 端口> http://127.0.0.1:<DSH 本地端口>
-```
-
-端口以页面显示的值为准，不要照抄示例。如果第 2 步只能用 WSL 地址访问，把命令里的 `127.0.0.1` 换成 WSL 地址。
-
-5. 回到插件页面点“重新检测”，确认二维码和永久入口出现。手机访问 **Windows 节点**的 tailnet 主机名。
-
-6. 清理手动规则：
-
-```powershell
-& "C:\Program Files\Tailscale\tailscale.exe" serve --https=<helper HTTPS 端口> off
-& "C:\Program Files\Tailscale\tailscale.exe" serve --https=<实例 HTTPS 端口> off
-```
-
-helper 本地端口变化后，要同步修改第一条 Serve 规则。更完整的字段说明和操作步骤见 [安装与配置：手动配置](install.md#五手动配置看不到-tailscale-时)。
-
-### Linux 容器
-
-当 DSH 跑在 Ubuntu 容器里、Tailscale 跑在 Fedora 宿主机上时，插件在容器内默认找不到
-`tailscale`，也无法操作宿主机的 Serve。推荐让容器**共享宿主机网络**，并把宿主机的
-Tailscale 控制 socket 和 CLI 挂进容器；这样容器里的插件仍然是在操作宿主机的
-Tailscale，但两边的 DSH、helper 和 Serve 规则各自独立。
-
-如果容器有自己独立的 Tailscale 节点需求，也可以选择在容器内安装并登录 Tailscale，见
-后面的“另一种方式：容器内单独运行 Tailscale”。
-
-#### 推荐方式：使用宿主机 Tailscale（host 网络 + socket）
-
-在 Fedora 宿主机确认 socket：
-
-```bash
-ls -l /var/run/tailscale/tailscaled.sock
-tailscale status
-```
-
-Tailscale 的官方 CLI 是静态 Go 二进制，可以直接从宿主机挂进 Ubuntu 容器，不需要在
-容器里再启动一个 `tailscaled`。以 rootful Podman 为例：
-
-```bash
-sudo podman run -d --name dsh-ubuntu \
-  --network host \
-  --security-opt label=disable \
-  -v /var/run/tailscale/tailscaled.sock:/var/run/tailscale/tailscaled.sock \
-  -v /usr/bin/tailscale:/usr/local/bin/tailscale:ro \
-  -v dsh-ubuntu-home:/root \
-  ubuntu:24.04
-```
-
-Docker 把 `podman` 换成 `docker` 即可。几个关键点：
-
-- `--network host` 让容器里的 DSH 和 helper 直接监听宿主机回环地址，Tailscale Serve 的
-  `http://127.0.0.1:<端口>` 才能到达容器；
-- `--security-opt label=disable` 用于绕过 Fedora SELinux 对挂载 Unix socket 的限制；
-  容器只应运行可信镜像；
-- `/usr/bin/tailscale` 是常见路径，但不同发行版可能不同。宿主机用 `command -v tailscale`
-  确认，再替换挂载源路径；
-- 如果宿主机 socket 不在标准路径，先 `readlink -f` 找到实际路径再挂载；
-- 使用宿主机 socket 时，**不要在容器里执行 `tailscale up`**，容器只是借用宿主机的
-  Tailscale，不需要第二个 tailscaled；
-- 容器以 root 运行时最容易通过 Tailscale 的操作员检查。rootless Podman 需要额外处理
-  UID 映射和 operator；遇到 `tailscale status` 权限错误时，可以在宿主机执行
-  `sudo tailscale set --operator=$USER` 后改用 rootful 运行，或确认容器用户能访问 socket。
-
-进入容器确认：
-
-```bash
-tailscale status
-tailscale serve status
-```
-
-能看到宿主机的 tailnet 和现有 Serve 规则，就说明 socket 已经接通。
-
-#### 两个 DSH 使用不同端口
-
-host 网络下宿主机和容器共用同一套端口，不能让两个 DSH 都占 3080：
-
-```bash
-# 宿主机
-dsh --profile web --port 3080 --no-open
-
-# 容器内
-dsh --profile web --port 3081 --no-open
-```
-
-两个 DSH 各自使用自己的 `HOME` 和 profile；不要把宿主机的 `~/.dsh` 或
-`~/.dsh-mobile-remote` 挂进容器，否则实例状态和配对密钥会互相覆盖。
-
-两边都安装插件：
-
-```bash
-dsh plugin --profile web add "github:TDC-TangChaoBanLi/dsh_mobile_plugin"
-```
-
-插件会分别写自己的 profile 的 `connection.trustedHosts`，并各自启动 helper。两个插件
-看到的是同一个 Tailscale Serve 列表，分配 HTTPS 端口时会避开已经占用的端口：
-
-- 宿主机现有 helper 443、实例 8443；
-- 容器插件会自动使用 10000、20000 等空闲端口，不会覆盖宿主机的规则。
-
-用 `tailscale serve status` 可以同时看到两组规则。手机 App 里把宿主机和容器当作两台
-机器分别扫码配对；它们的 tailnet 主机名相同，但 helper 端口和配对密钥不同。
-
-#### 不使用 host 网络时
-
-如果容器必须使用 bridge 网络，宿主机上的 `tailscale serve` 目标会指向宿主机的
-`127.0.0.1`，而不是容器。DSH 默认只监听回环地址，所以 bridge 网络下仅发布端口还不够：
-需要在容器里把容器网卡的端口转发到回环，或者在容器内用 `--host` 指定容器网卡地址。
-下面假设已经能在宿主机执行 `curl http://127.0.0.1:3082/` 并得到 `401`：
-
-```bash
-# 容器：DSH 监听容器回环 3081；socat 在容器网卡 3082 上转发到它
-dsh --profile web --port 3081 --trusted-host <宿主机名>.<tailnet>.ts.net
-socat TCP-LISTEN:3082,fork,reuseaddr TCP:127.0.0.1:3081
-
-# 运行容器时发布 socat 的端口
-# -p 127.0.0.1:3082:3082
-
-# 宿主机：把容器的 3082 发布到一个未占用的 HTTPS 端口
-tailscale serve --bg --https=10000 http://127.0.0.1:3082
-```
-
-然后访问：
-
-```text
-https://<宿主机名>.<tailnet>.ts.net:10000/
-```
-
-上面的示例只转发了 DSH，没有转发 helper，所以只能临时用浏览器打开实例，**没有**永久入口
-和 App 扫码配对。要让 App 配对和通知也工作，需要再转发 helper 的本地端口，并在插件页面
-使用手动模式填写宿主机可达的地址和两个映射端口。需要完整自动能力时，仍应使用 host 网络
-加 socket 的方式。
+如果网关在 Windows、DSH 在 WSL，插件写进 `gateway.json` 的实例端口要改成 Windows 能访问的 WSL 地址；DSH 的 `--trusted-host` 和插件入口仍按公网 Host 配置。
 
 #### 另一种方式：容器内单独运行 Tailscale
 
@@ -406,7 +246,7 @@ dsh plugin --profile web remove dsh-mobile-remote
 | 字段 | 默认值 | 作用 |
 | --- | --- | --- |
 | `enabled` | `true` | 设为 `false` 时插件不启动，也不注册页面和路由 |
-| `autoTrustHost` | `true` | 启动时自动把 tailnet 域名写入 `connection.trustedHosts` |
+| `autoTrustHost` | `true` | 启动时自动把主入口 Host 写入 `connection.trustedHosts` |
 | `stateDirectory` | `~/.dsh-mobile-remote` | 状态目录；优先级低于环境变量 `DSH_MOBILE_STATE_DIR` |
 | `tailscaleBin` | 自动探测 | `tailscale.exe` 的完整路径；用于 Desktop 或非标准安装目录 |
 
@@ -416,10 +256,20 @@ dsh plugin --profile web remove dsh-mobile-remote
 | --- | --- | --- |
 | `settings.autoStartHelper` | `true` | DSH 启动时自动拉起 helper，并在 helper 失联时重启 |
 | `settings.heartbeatMs` | `10000` | 实例心跳间隔，单位毫秒，最小 2000；决定 token URL 刷新速度 |
-| `settings.preferredHelperHttpsPorts` | `[443, 8443, 10000]` | helper 对外 HTTPS 端口的候选顺序 |
+| `settings.gateway` | 见下表 |内置网关监听地址、网关进程、Basic Auth 用户名和哈希 |
+| `settings.routes` | Tailscale Serve 启用 | 接入方式列表；外部方式填写 `publicOrigin` |
+| `settings.instancePaths` | 自动分配 | 实例的 `/dsh/vN` 路径 |
+| `settings.helperBasePath` | `/dsh/v1/p` | helper 的公开基础路径 |
 | `ports.helperHttp` | `39765` | helper 回环 HTTP 端口；优先复用上次端口，被占用时由 helper 自动改用系统分配的空闲端口，并把实际端口写回 |
-| `ports.helperHttps` | 自动分配 | helper 对外 HTTPS 端口 |
-| `ports.instances` | 自动分配 | 每个实例的对外 HTTPS 端口 |
+
+`settings.gateway` 常用字段：
+
+| 字段 | 默认值 | 作用 |
+| --- | --- | --- |
+| `enabled` | `true` | 是否启用网关；关闭后所有入口不可用 |
+| `listen` | `127.0.0.1:39770` | 内置网关监听地址，只允许回环 |
+| `auth.user` | `dsh` | Basic Auth 用户名 |
+| `auth.salt` / `auth.hash` | 空 | scrypt 盐和哈希；只保存哈希，不保存明文 |
 
 常用环境变量：
 
@@ -456,30 +306,26 @@ dsh --profile web --trusted-host <tailnet-host>
 
 `--trusted-host` 只对本次启动有效；长期使用应写入 profile 配置。设置 `autoTrustHost: false` 可以完全关闭自动写入，由你自行管理。
 
-## Tailscale Serve 深入
+## 网关与 Tailscale 深入
 
-DSH Web 默认使用 3080；端口被占用时 DSH 会启动失败，不会自动顺延。需要换端口时使用 `--port 0`（由系统分配空闲端口）或指定一个空闲端口。插件读取的是 DSH 实际绑定的端口，并会在后续对账中更新 Serve 目标。
+DSH Web 默认使用 3080；端口被占用时 DSH 会启动失败，不会自动顺延。需要换端口时使用 `--port 0` 或指定一个空闲端口。插件读取 DSH 实际绑定的端口，并写进 gateway.json 的 `/dsh/vN` 路由。
 
-插件会读取 DSH 的实际监听端口，自动分配 HTTPS 端口并执行：
+插件生成 gateway.json 后，Tailscale 只保留一条指向网关的规则：
 
 ```text
-tailscale serve --bg --https=<https-port> http://127.0.0.1:<target-port>
+tailscale serve --bg --https=443 http://127.0.0.1:39770
+# 或
+tailscale funnel --bg --yes --https=443 http://127.0.0.1:39770
 ```
-
-典型结果是：
-
-- helper：`https://<tailnet-host>/` → `http://127.0.0.1:<helper-port>/`
-- DSH 实例：`https://<tailnet-host>:8443/` → `http://127.0.0.1:<dsh-port>/`
 
 查看当前规则：
 
 ```bash
 tailscale serve status
+tailscale funnel status
 ```
 
-插件不会使用 `tailscale serve reset`。它只撤销自己记录过、且目标仍然匹配的规则；其他工具写入的规则会保留。
-
-如果电脑上的浏览器打不开 `https://<tailnet-host>:<端口>`，但 `tailscale status` 正常，先检查 VPN/代理是否接管了 `.ts.net`：把 `*.ts.net` 或具体主机名设为直连，支持按 IP 分流时把 `100.64.0.0/10` 也设为直连。完整步骤见 [排障：电脑打不开 tailnet 地址](troubleshooting.md#电脑打不开-tailnet-地址)。
+插件不会使用 `tailscale serve reset`。它只撤销自己记录过、且目标仍然匹配的规则；其他工具写入的规则会保留。内置网关未运行或认证未配置时，插件会移除自己写入的 Tailscale 网关规则，避免留下无认证的入口。
 
 ## 构建 Android App
 
@@ -534,4 +380,4 @@ tools/test-profile.sh
 cd android && ./kotlin test && ./kotlin build
 ```
 
-`tools/test-profile.sh` 会临时写入 Serve 规则并在退出时只删除自己创建的规则；运行前确认当前用户是 Tailscale 操作员。
+`tools/test-profile.sh` 使用隔离 DSH_HOME 启动插件；没有内置网关 或 Tailscale 时会跳过 trusted-host 检查，不写入任何网关规则。

@@ -2,112 +2,84 @@
 
 ## 目标与边界
 
-DSH Mobile 把一台机器上的 DSH 实例发布到同一个 Tailscale tailnet（私有网络），让手机浏览器和 Android App 访问。设计边界如下：
+DSH Mobile 把一台机器上的 DSH 实例发布给手机浏览器和 Android App。默认通过 Tailscale 内网访问，也可以把同一个本地内置网关指向 Tailscale Funnel、Cloudflare Tunnel、TryCloudflare 或 frp。
 
-- 只使用 tailnet，不使用 Funnel，不把 DSH 暴露到公网。
-- App 只读取状态和访问实例，不远程启动 DSH，也不远程执行命令。
-- helper 只提供读接口和重定向，没有远程写接口。
+边界：
+
+- DSH 和 helper 只监听回环地址；公网只能经过内置网关。
+- 网关默认要求 Basic Auth；密码由用户设置，App 首次输入一次后加密保存。
+- 网关未运行、未设置密码或无凭据访问仍返回 200 时，公共入口默认禁用。
 - 不修改 DSH 核心；插件通过 DSH 的 Web 服务器路由、连接服务和配置编辑器扩展。
 - 每台机器独立工作，机器之间没有依赖。
 
 ## 组件与职责
 
-整条链路由 **DSH + 本插件 + Tailscale + App** 组成。一台电脑上通常是 1 个 DSH 实例和 1 个 helper。
-
 | 组件 | 位置 | 职责 |
 | --- | --- | --- |
 | DSH | 每台机器 | 提供 Web 界面，默认只监听回环地址 |
-| 插件 | 每台机器的 DSH 进程内 | 探测 Tailscale、分配端口、写入和撤销 Serve 规则、登记实例、维护 helper、采集事件 |
-| helper | 每台机器上的独立 Node 进程 | 脱离 DSH 存活；对外提供状态、token、事件流和永久入口重定向 |
-| Tailscale | 每台机器和手机 | 提供加密隧道和 Serve 端口映射 |
-| App / 手机浏览器 | 手机 | 读取 helper 状态、打开 DSH Web UI；App 额外提供仪表盘与通知 |
+| 插件 | 每台机器的 DSH 进程内 | 分配实例路径、生成 gateway.json、写 Tailscale 规则、登记实例、维护 helper、采集事件 |
+| helper | 每台机器上的独立 Node 进程 | 脱离 DSH 存活；提供状态、token、事件流和永久入口重定向 |
+|内置网关 | 每台机器 | 唯一对外入口；Basic Auth、`/dsh/vN` 路径、WebSocket/SSE 转发 |
+| Tailscale / 隧道 | 每台机器和手机 | 提供公网或 tailnet 的传输层 |
+| App / 手机浏览器 | 手机 | 读取 helper 状态、打开 DSH Web UI；App 额外提供仪表盘、多入口切换与通知 |
 
 ```mermaid
 flowchart LR
-    subgraph Phone["手机（同一 Tailscale 账号）"]
+    subgraph Phone["手机"]
         B["手机浏览器"]
         A["DSH Mobile App"]
-        T["Tailscale 客户端"]
     end
     subgraph Host["每台机器"]
+        G["内置网关<br/>127.0.0.1:39770"]
         D["DSH 实例<br/>仅监听回环地址"]
-        P["DSH 插件"]
         H["helper<br/>仅监听回环地址"]
-        S["Tailscale Serve<br/>HTTPS 端口映射"]
-        P --> S
+        P["DSH 插件"]
+        T["Tailscale / 公网隧道"]
+        P --> G
         P --> H
-        S --> D
-        H --> D
+        G --> D
+        G --> H
     end
     B --> T
     A --> T
-    T -- "加密隧道" --> S
-    T -- "加密隧道" --> H
+    T -- "HTTPS" --> G
 ```
 
-## 四个端口
-
-一个 DSH 实例配一个 helper 时，整条链路有四个关键端口：
+## 端口与路径
 
 | 端口 | 默认值 | 监听位置 | 手机能否直接访问 |
 | --- | --- | --- | --- |
 | DSH 本地端口 `p_dsh` | 3080 | 电脑回环地址 | 否 |
 | helper 本地端口 `p_helper_http` | 39765 | 电脑回环地址 | 否 |
-| 实例 HTTPS 端口（映射后）`p_instance` | 8443 | Tailscale Serve | 是 |
-| helper HTTPS 端口（映射后）`p_helper_https` | 443 | Tailscale Serve | 是 |
+|内置网关 `p_gateway` | 39770 | 电脑回环地址 | 否 |
+| 公网入口 | 443 | Tailscale/Cloudflare/frp | 是 |
 
-两个本地端口只在本机监听；两个 HTTPS 端口是映射后的端口，手机直接访问，必须不同。增加 DSH 实例时，helper 仍然只有一个，实例 HTTPS 端口按实例增加。
-
-## 端口与 Serve 映射
-
-DSH 默认只监听回环地址。插件读取 DSH 的实际监听端口，记作 `p_dsh`，再为 helper 和每个实例分配独立的 HTTPS 端口：
-
-- helper 的回环 HTTP 端口记作 `p_helper_http`，优先使用上次保存的值（初始为 `39765`）。如果该端口被占用，helper 自己改绑操作系统分配的空闲端口，并把实际端口写入 `helper.json`；多个 DSH 实例共享同一状态目录时，启动过程由 `locks/helper.lock` 串行化，后启动的实例直接复用已经运行的 helper。
-- helper 对外的 HTTPS 端口记作 `p_helper_https`。
-- 每个实例对外的 HTTPS 端口记作 `p_instance`。
-
-候选端口按固定顺序选择：
-
-- helper 候选序列 `C_helper = (443, 8443, 10000)`。
-- 实例候选序列 `C_instance = (8443, 10000, 20000, 20001, …, 20100)`。
-- 选择规则是 `p = min{ c ∈ C | c ∉ O 且 c ∉ A }`，其中 `C` 是候选序列，`O` 是当前 Tailscale Serve 已占用的端口集合，`A` 是本次对账中已经分配出去的端口集合，`min` 表示按候选序列的先后取第一个满足条件者，而不是按数值取最小。
-- 已保存的端口 `s` 如果合法且没有在本次对账中重复分配，会优先复用；如果 `s` 上已有别人的 Serve 规则，插件会换到下一个空闲端口，绝不覆盖外部规则。
-
-映射关系为：
+路径约定：
 
 ```text
-https://<tailnet-host>:<p_helper_https>/  ->  http://127.0.0.1:<p_helper_http>/
-https://<tailnet-host>:<p_instance>/      ->  http://127.0.0.1:<p_dsh>/
+https://<入口>/dsh/v1/        -> DSH 实例 1
+https://<入口>/dsh/v1/p/...   -> helper
+https://<入口>/dsh/v2/        -> DSH 实例 2
 ```
 
-插件写入规则时使用等价命令：
+- `vN` 由 `settings.instancePaths` 持久化；第一个实例固定 `v1`。
+- helper 固定在 `/dsh/v1/p`，由 `settings.helperBasePath` 配置。
+-内置网关 用 `handle_path /dsh/vN/*` 去掉实例前缀，DSH 仍按根路径运行。
+-内置网关 对 helper 不剥前缀，helper 自己按 basePath 处理。
 
-```text
-tailscale serve --bg --https=<p> http://127.0.0.1:<target>
-```
+## 网关认证
 
-插件不会执行 `tailscale serve reset`，只删除自己记录过、且目标仍然匹配的规则。外部规则和别的 DSH 实例的规则不会被误删。
+-内置网关 使用 Basic Auth；用户名默认 `dsh`，密码由用户在插件里设置。
+- 插件只保存 bcrypt 哈希，不保存明文。
+- App 通过 `Authorization: Basic` 访问网关；helper 额外使用 `X-DSH-Mobile-Secret`，因为 `Authorization` 已被网关占用。
+-内置网关在转发给 DSH/helper 前删除 `Authorization`；DSH 看不到网关密码，helper 也看不到。
+- 无凭据访问 `__dsh_gateway/healthz` 必须是 `401`；如果返回 `200`，插件判定认证漏配并禁用入口。这个探针不会和 DSH 自身的 401 混淆。
 
 ## DSH 端口与插件跟随
 
-DSH Web 的默认监听端口是 `3080`。如果这个端口已被占用，DSH 启动会因 `EADDRINUSE` 失败，**不会自动切换到下一个端口**。需要换端口时，显式传入：
+DSH Web 默认监听 `3080`。如果端口已被占用，DSH 启动会因 `EADDRINUSE` 失败，不会自动切换；需要换端口时显式传入 `--port`。
 
-```bash
-dsh --profile web --port 0
-```
-
-`--port 0` 让操作系统选择一个空闲端口；也可以指定一个确定的空闲端口。插件读取的是 `ctx.webServer.port`，也就是实际绑定后的端口，而不是假设 3080。
-
-插件按以下方式跟随端口：
-
-- 每个实例的心跳记录包含 `dshPort`，默认每 10 秒更新一次；
-- Serve 对账默认每 30 秒执行一次，DSH 启动时也会立即执行；
-- 对账时如果发现实例的 `dshPort` 变化，会把对应 HTTPS 端口的代理目标改成新端口；
-- helper 的 HTTPS 端口保持不变时，永久入口和二维码继续可用；
-- 如果 helper 的 HTTPS 端口因冲突必须变化，旧二维码和旧永久入口会失效，需要重新配对。
-- 如果只是实例的 HTTPS 端口变化，旧直达链接会失效，但永久入口和二维码仍然可用；helper 会跳转到新的实例地址。
-
-手动设置 `tailscaleBin` 只决定插件调用哪个 `tailscale` 可执行文件，不改变、也不固定任何端口。端口仍由 DSH 实际监听端口和插件自动分配逻辑决定。
+插件读取 `ctx.webServer.port`，把当前实例的端口写进 gateway.json 的 `handle_path /dsh/vN/*`。实例端口变化后，插件重新生成 gateway.json 并 reload。外部隧道（cloudflared/frpc）只需要指向固定的网关端口 39770，不需要跟着 DSH 端口变化。
 
 ## Host 与 Origin 信任
 
@@ -143,9 +115,9 @@ id = H(profile ‖ 0x00 ‖ realpath(cwd))[0, 12]
 - `realpath(cwd)` 是 DSH 当前工作目录的真实路径。
 - `[0, 12]` 表示取哈希结果十六进制表示的前 12 个字符。
 
-这个标识在 profile 和工作目录不变时保持稳定，因此 DSH 重启后会复用同一个实例记录和同一个 HTTPS 端口。
+这个标识在 profile 和工作目录不变时保持稳定，因此 DSH 重启后会复用同一个实例记录和同一个 `/dsh/vN` 路径。
 
-每个实例使用独立端口，而不是同一端口下的路径前缀。原因是 DSH 的浏览器 cookie 按 `host:port` 绑定，独立端口天然隔离不同实例的会话。
+每个实例使用独立路径，而不是独立公网端口。内置网关在转发前去掉 `/dsh/vN`，DSH 仍按根路径运行；不同实例的 cookie 由各自的路径/实例会话隔离，公网入口只占一个端口。
 
 插件只能为安装了本插件的实例生成 token 链接。未安装插件的其他 DSH 进程可以被发现并显示为“未安装插件”，但不能生成访问链接。
 
@@ -154,9 +126,12 @@ id = H(profile ‖ 0x00 ‖ realpath(cwd))[0, 12]
 默认状态目录是 `~/.dsh-mobile-remote`，可用环境变量 `DSH_MOBILE_STATE_DIR` 或插件配置 `stateDirectory` 覆盖。
 
 ```text
-config.json         机器 id、配对密钥、名称、端口、实例名称、心跳设置
-instances/<id>.json 每个 DSH 进程的心跳、端口、token URL、会话指标
-serve.json          本插件拥有的 Serve 映射
+config.json         机器 id、配对密钥、名称、实例名称、网关、接入方式、实例路径、心跳设置
+gateway.json         内置网关读取的配置（Basic Auth、helper/实例端口）
+gateway.pid          内置网关进程号、端口和启动时间
+gateway.log          内置网关日志
+instances/<id>.json 每个 DSH 进程的心跳、端口、路径、token URL、各入口地址、会话指标
+serve.json          本插件拥有的 Tailscale 网关规则
 events.jsonl        会话完成/异常/等待用户、实例上下线、helper 启动等事件
 helper.json         helper 进程号、回环端口、版本、启动时间
 helper.log          helper 日志
@@ -192,11 +167,13 @@ WorkManager 每 15 分钟轮询一次 `/v1/events`，作为前台服务无法运
 
 以下情况插件会明确报告，而不是假装成功：
 
-- 没有安装 Tailscale，或 Tailscale 未登录。
+- 内置网关进程未启动，或认证未配置。
+- 网关未设置密码，或无凭据访问返回 200（认证漏配）。
+- 没有安装 Tailscale，或 Tailscale 未登录（只影响 Tailscale 入口）。
 - 当前用户不是 Tailscale 操作员，无法写入 Serve 规则。
 - Tailscale HTTPS 未启用或证书未签发。
 - 容器或 WSL 中无法操作宿主机的 Tailscale。
 - helper 未运行，或端口被占用。
 - DSH 版本不满足插件的 `engines.dsh` 范围。
 
-页面会显示具体原因和可执行的下一步。没有 Tailscale 或没有权限时，插件只展示信息，不修改系统规则。
+页面会显示具体原因和可执行的下一步。网关未就绪时，插件会移除自己写入的 Tailscale 网关规则，所有公共入口默认不可用；不会绕过网关直连 DSH。

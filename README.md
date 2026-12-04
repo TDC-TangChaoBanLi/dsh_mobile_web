@@ -4,25 +4,34 @@
 
 ## 原理
 
-可以记成：**4 个端口 + 1 个 helper + 1 个 DSH**；整条链路是 **DSH + 本插件 + Tailscale + App**。一台电脑上通常是 1 个 DSH 实例和 1 个 helper，插件运行在 DSH 进程内。
+可以记成：**1 个内置网关 + 1 个 helper + 1 个 DSH**。DSH 和 helper 只监听回环地址，手机通过 Tailscale 或公网入口先到网关，再由网关按 `/dsh/vN` 路径转发。
 
-| 端口 | 默认值 | 位置 | 作用 |
-| --- | --- | --- | --- |
-| DSH 本地端口 | 3080 | 电脑回环地址 | DSH Web 监听端口 |
-| helper 本地端口 | 39765 | 电脑回环地址 | helper 监听端口；被占用时自动改用空闲端口 |
-| 实例 HTTPS 端口（映射后） | 8443 | Tailscale Serve | 手机访问 DSH 的映射后端口 |
-| helper HTTPS 端口（映射后） | 443 | Tailscale Serve | 手机访问 helper 的映射后端口 |
+| 端口/位置 | 默认值 | 作用 |
+| --- | --- | --- |
+| DSH 本地端口 | 3080 | DSH Web 实际监听端口 |
+| helper 本地端口 | 39765 | helper 实际监听端口；被占用时自动改用空闲端口 |
+|内置网关 | 127.0.0.1:39770 | 统一认证和路径转发 |
+| 公网入口 | 443 | Tailscale Serve/Funnel、Cloudflare、TryCloudflare 或 frp |
 
 ```text
 手机 App / 浏览器
-   │ 同一 Tailscale 账号的加密隧道
+   │ HTTPS
    ▼
-电脑上的 Tailscale Serve
-   ├─ https://<tailnet 主机名>:8443 -> http://127.0.0.1:<DSH 本地端口>
-   └─ https://<tailnet 主机名>:443  -> http://127.0.0.1:<helper 本地端口>
+Tailscale Serve/Funnel 或 Cloudflare/frp/TryCloudflare
+   │ 只转发到一个本地端口
+   ▼
+内置网关（Basic Auth）
+   ├─ /dsh/v1/p/*  -> helper
+   ├─ /dsh/v1/*    -> DSH 实例 1
+   └─ /dsh/v2/*    -> DSH 实例 2
 ```
 
-本地端口只在本机监听；两个 HTTPS 端口是映射后的端口，手机直接访问，必须不同。同一台电脑运行多个 DSH 实例时，helper 仍然只有一个，每个实例多一个实例 HTTPS 端口。插件负责分配端口、写 Serve、生成永久入口和二维码；helper 负责永久入口跳转、状态和事件；App 负责配对、打开实例和通知。
+- `v1` 是第一个实例，`v2`、`v3` 依次分配；helper 固定在 `/dsh/v1/p`。
+- 网关没运行或没设置密码时，所有公网入口默认不可用。
+- 网关密码只在每台手机首次添加时输入一次，App 会加密保存，不需要每次复制。
+- 旧的根路径链接会失效，升级后需要重新扫码。
+
+公网接入的完整步骤、网关配置和各入口示例见 [公网接入](docs/public-access.md)。
 
 ## 仓库与下载
 
@@ -38,7 +47,8 @@
 ## 开始前
 
 - 电脑已安装 DSH，版本在 `>=0.2.2-rc.5 <0.3.0` 范围内。
-- 电脑和手机使用同一个 Tailscale 账号。
+- 插件会自动启动内置网关，不需要额外安装 Caddy、nginx 或其他反向代理。
+- 使用 Tailscale 内网访问时，电脑和手机使用同一个 Tailscale 账号。
 - 手机是 Android 8.0 或更高版本。
 - Linux 和 WSL 安装插件需要 Node.js 22 或更高，以及 pnpm 10；Windows 桌面版通过插件界面安装时不需要单独安装 pnpm。
 
@@ -163,37 +173,32 @@ Node.js 需要 22 或更高。没有 npm 时可以用 `corepack enable` 和 `cor
 
 处理完点“重新检测”，必要时点“重建 Serve 映射”。Windows 权限不足时的两条管理员命令见 [安装与配置](docs/install.md#三安装-dsh-插件)；详细错误说明见 [安装与配置](docs/install.md#四检查电脑端是否正常) 和 [排障](docs/troubleshooting.md)。
 
-## 五、手动配置（看不到 Tailscale 时）
+## 五、网关与公网入口
 
-适用于 Windows 跑 Tailscale、DSH 在 WSL 或容器里，或者当前环境没有 `tailscale` 命令的情况。插件不会调用 Tailscale，Serve 规则由你手动维护。
-
-在插件页面填写：
-
-| 字段 | 含义 | 示例默认值 |
-| --- | --- | --- |
-| 公网主机名 | 运行 Tailscale 那台机器的主机名 | `desktop.tailxxxx.ts.net` |
-| helper HTTPS 端口（映射后） | helper 映射到公网后的 `--https` 端口 | `443` |
-| 当前实例 HTTPS 端口（映射后） | 当前 DSH 实例映射到公网后的 `--https` 端口 | `8443` |
-
-两个 HTTPS 端口必须不同，并且不是本地端口。页面会显示 helper 本地端口、DSH 本地端口和两条命令。在运行 Tailscale 的机器上执行：
+所有入口都先到本机内置网关：
 
 ```text
-tailscale serve --bg --https=<helper HTTPS 端口> http://<target-address>:<helper 本地端口>
-tailscale serve --bg --https=<实例 HTTPS 端口> http://<target-address>:<DSH 本地端口>
+https://<入口>/dsh/v1/        -> DSH 实例 1
+https://<入口>/dsh/v1/p/...   -> helper
+https://<入口>/dsh/v2/        -> DSH 实例 2
 ```
 
-`<target-address>` 一般为 `127.0.0.1`；只有 Tailscale 在宿主机、DSH 在 WSL 或容器里时，才需要改成宿主机可达的地址或先做端口转发。两条规则都要有，否则 App 无法通过 helper 配对。helper 本地端口变化后，要同步修改第一条规则；插件不会自动删除这些规则，不再使用时自行执行 `tailscale serve --https=<端口> off`。
-
-WSL 的完整手动步骤见 [安装与配置](docs/install.md#五手动配置看不到-tailscale-时) 和 [插件说明](https://github.com/TDC-TangChaoBanLi/dsh_mobile_plugin/blob/main/docs/DETAIL.md#wsl)。
+- 在 **设置 → DSH 移动端 →内置网关** 设置用户名和密码，保存并重载。
+-内置网关未运行或密码未设置时，入口不可用；页面会显示具体原因。
+- Tailscale 内网用 `tailscale serve --bg --https=443 http://127.0.0.1:39770`。
+- Tailscale Funnel 用 `tailscale funnel --bg --yes --https=443 http://127.0.0.1:39770`。
+- Cloudflare、TryCloudflare、frp 都只需要一个域名/隧道指向 `http://127.0.0.1:39770`；完整示例见 [公网接入](docs/public-access.md)。
+- 旧的根路径链接会失效，升级后重新扫码一次。
 
 ## 六、手机 App 扫码连接
 
-1. 手机安装 Tailscale：<https://tailscale.com/download/android>，登录与电脑相同的账号并打开 VPN。
+1. 使用 Tailscale 内网入口时，手机安装 Tailscale：<https://tailscale.com/download/android>，登录与电脑相同的账号并打开 VPN；只用公网入口时不需要。
 2. 从 [主仓库 Releases](https://github.com/TDC-TangChaoBanLi/dsh_mobile_web/releases) 下载最新 APK 并安装 DSH Mobile；系统提示未知来源时按提示允许。
-3. 电脑打开 DSH 的 **Settings → DSH 移动端**，找到“本机”或实例卡片里的“永久入口”二维码。
+3. 电脑打开 DSH 的 **Settings → DSH 移动端**，先在“内置网关”设置用户名和密码，再找到实例卡片里的“永久入口”二维码。
 4. 手机打开 DSH Mobile，点“添加机器”，允许相机，扫描二维码。
-5. 扫不到时点“从剪贴板粘贴”，把电脑上的永久入口复制到手机，再点“连接”。
-6. 配对后回到仪表盘，点实例进入 DSH 页面；顶部“浏览器”按钮可以改用系统浏览器。
+5. 第一次连接会要求输入网关密码；输入一次后 App 会加密保存，之后自动认证。
+6. 扫不到时点“从剪贴板粘贴”，把电脑上的永久入口复制到手机，再点“连接”。
+7. 配对后回到仪表盘，点实例进入 DSH 页面；顶部“浏览器”按钮可以改用系统浏览器。机器管理页可以切换已扫过的入口，不需要重新扫码。
 
 如果手机 Tailscale 开启了“按应用代理”，确认 DSH Mobile 在允许列表里。手机 WebView 建议 Chrome 125 或更高，否则下拉菜单可能不可用。
 
@@ -212,7 +217,7 @@ WSL 的完整手动步骤见 [安装与配置](docs/install.md#五手动配置�
 3. 确认“通知总开关”“会话完成”“会话异常结束”“等待你处理时提醒”都已打开。
 4. 退到后台后，通知栏应出现“后台通知监听中”。
 
-电脑端保持 DSH 和 helper 运行、Tailscale Connected、设置页没有红色错误。测试时让会话执行一个需要一点时间的任务，锁屏等待通知；十几分钟才收到一次说明后台实时连接没有生效，按 [排障](docs/troubleshooting.md#app-在后台收不到通知) 检查。
+电脑端保持 DSH、helper 和内置网关运行；使用 Tailscale 入口时保持 Tailscale Connected；设置页没有红色错误。测试时让会话执行一个需要一点时间的任务，锁屏等待通知；十几分钟才收到一次说明后台实时连接没有生效，按 [排障](docs/troubleshooting.md#app-在后台收不到通知) 检查。
 
 ## 常见问题
 
@@ -226,9 +231,10 @@ WSL 的完整手动步骤见 [安装与配置](docs/install.md#五手动配置�
 
 ## 更多文档
 
-- [安装与配置](docs/install.md)：Windows、Linux、容器、WSL、手动配置和手机连接的完整步骤。
-- [插件说明](https://github.com/TDC-TangChaoBanLi/dsh_mobile_plugin/blob/main/docs/DETAIL.md)：原理、四个端口、插件功能、各平台教程和安全模型。
+- [安装与配置](docs/install.md)：Windows、Linux、容器、WSL、内置网关和手机连接的完整步骤。
+- [插件说明](https://github.com/TDC-TangChaoBanLi/dsh_mobile_plugin/blob/main/docs/DETAIL.md)：原理、单端口路径、内置网关、插件功能、各平台教程和安全模型。
 - [排障](docs/troubleshooting.md)：白屏、401/403、证书、通知和连接问题。
 - [访问链接与 token](docs/access-and-token.md)：永久入口和 token 的关系。
-- [开发与高级部署](docs/development.md)：源码克隆、构建签名、容器高级网络和手动 Serve。
+- [单端口公网接入](docs/public-access.md)：内置网关、Basic Auth、Tailscale/Cloudflare/TryCloudflare/frp。
+- [开发与高级部署](docs/development.md)：源码克隆、构建签名、容器高级网络和网关。
 - [文档索引](docs/README.md)。

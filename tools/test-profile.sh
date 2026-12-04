@@ -15,6 +15,13 @@ cleanup() {
     kill "$TEST_PID" 2>/dev/null || true
     wait "$TEST_PID" 2>/dev/null || true
   fi
+  # The gateway is detached by design; stop the one started for this test.
+  if [[ -f "$STATE_DIR/gateway.pid" ]]; then
+    GATEWAY_PID=$(sed -n 's/.*"pid": *\([0-9][0-9]*\).*/\1/p' "$STATE_DIR/gateway.pid" | head -1)
+    if [[ -n "$GATEWAY_PID" ]] && kill -0 "$GATEWAY_PID" 2>/dev/null; then
+      kill "$GATEWAY_PID" 2>/dev/null || true
+    fi
+  fi
   # The helper is detached by design; stop the one started for this test.
   if [[ -f "$STATE_DIR/helper.json" ]]; then
     HELPER_PID=$(sed -n 's/.*"pid": *\([0-9][0-9]*\).*/\1/p' "$STATE_DIR/helper.json" | head -1)
@@ -110,7 +117,22 @@ PY
   sleep 0.5
 done
 echo "auto trusted-host: ${TRUST:-unknown}"
-[[ "$TRUST" == "True" ]] || { echo "auto trusted-host failed" >&2; exit 1; }
+if [[ "$TRUST" != "True" ]]; then
+  GATEWAY_READY=$(python3 - "$TEST_HOME/state.json" <<'PY2' 2>/dev/null || true
+import json, sys
+try:
+    data = json.load(open(sys.argv[1]))
+except Exception:
+    raise SystemExit
+print(bool(data.get('state', {}).get('gateway', {}).get('ok')))
+PY2
+)
+  if [[ "$GATEWAY_READY" == "True" ]]; then
+    echo "auto trusted-host failed" >&2
+    exit 1
+  fi
+  echo "auto trusted-host skipped: gateway is not ready (expected without gateway auth)"
+fi
 
 PAGE=$(curl -fsS -b "$COOKIE_JAR" "http://127.0.0.1:${PORT}/")
 if grep -q 'dsh-mobile-remote' <<<"$PAGE"; then

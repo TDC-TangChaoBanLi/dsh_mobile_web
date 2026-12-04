@@ -6,17 +6,19 @@ DSH 每次启动都会生成新的进程 token，但插件**没有把 token 固�
 
 App 也不需要 helper 主动推送 token。helper 已经提供按需读取的 token 接口，App 在打开实例前拉取一次即可；token 不写入磁盘，泄露面比推送更小。
 
+公网入口还会经过 内置网关的 Basic Auth。网关密码由用户设置，App 首次添加设备时输入一次并加密保存；永久入口泄露但网关密码没有泄露时，仍然进不了 DSH。
+
 ## 两种链接
 
 | 链接 | 形态 | 是否含 token | 生命周期 | 用途 |
 | --- | --- | --- | --- | --- |
-| 直达链接 | `https://<tailnet-host>:<https-port>/?token=<token>` | 是 | 随 DSH 进程 token 变化；DSH 重启后旧链接失效 | 临时打开、helper 未运行时的降级手段 |
-| 永久入口 | `https://<tailnet-host>/p/<secret>/` | 否 | 只要 helper 端口、配对密钥和 tailnet 域名不变就可用 | 书签、主屏幕、二维码、App 配对 |
+| 直达链接 | `https://<入口>/dsh/v1/?token=<token>` | 是 | 随 DSH 进程 token 变化；DSH 重启后旧链接失效 | 临时打开、helper 未运行时的降级手段 |
+| 永久入口 | `https://<入口>/dsh/v1/p/<secret>/` | 否 | 只要入口域名、helper basePath 和配对密钥不变就可用 | 书签、主屏幕、二维码、App 配对 |
 
 指定实例时，永久入口是：
 
 ```text
-https://<tailnet-host>/p/<secret>/i/<instance-id>
+https://<入口>/dsh/v1/p/<secret>/i/<instance-id>
 ```
 
 不指定实例时，helper 依次选择：
@@ -58,12 +60,12 @@ token 本身不绑定 authority。插件把 DSH 在回环地址上的 token URL 
 
 ```text
 instances/<instance-id>.json
-  accessUrl: https://<tailnet-host>:<https-port>/?token=<当前 token>
+  accessUrl: https://<入口>/dsh/v1/?token=<当前 token>
 ```
 
 插件按 `settings.heartbeatMs` 周期性刷新这条记录，默认每 10 秒一次。DSH 重启后，新进程生成新 token，下一次心跳会用新 token 覆盖 `accessUrl`。
 
-helper 处理 `/p/<secret>/` 时：
+helper 处理 `/dsh/v1/p/<secret>/` 时：
 
 1. 读取 `config.json`，用常数时间比较路径中的 `secret`；
 2. 读取 `instances/*.json`，按默认实例或指定实例选出记录；
@@ -99,24 +101,26 @@ helper 提供两个按需读取的接口：
 
 | 接口 | 返回 | 用途 |
 | --- | --- | --- |
-| `GET /v1/status` | 机器、实例列表、每个实例的 `accessUrl` 和 `permanentUrl` | 仪表盘刷新 |
-| `GET /v1/instances/<id>/token` | `{ "v": 1, "url": "<当前 token URL>" }` | 打开实例前取最新 token |
+| `GET /dsh/v1/p/v1/status` | 机器、实例列表、每个实例的 `accessUrl` 和 `permanentUrl` | 仪表盘刷新 |
+| `GET /dsh/v1/p/v1/instances/<id>/token` | `{ "v": 1, "url": "<当前 token URL>" }` | 打开实例前取最新 token |
 
-两个接口都要求请求头：
+两个接口都要求机器密钥。通过 内置网关时 `Authorization` 已被 Basic Auth 占用，所以使用：
 
 ```text
-Authorization: Bearer <secret>
+X-DSH-Mobile-Secret: <secret>
 ```
+
+本地直连 helper 时仍兼容 `Authorization: Bearer <secret>`。
 
 App 的行为：
 
-1. 打开实例前调用 `/v1/instances/<id>/token`；
+1. 打开实例前调用 `/dsh/v1/p/v1/instances/<id>/token`；
 2. 拿到 URL 后交给 WebView；
 3. WebView 访问后 DSH 签发 30 天 cookie；
 4. 如果 WebView 收到 401，App 重新取 token 并重载，最多自动重试两次；
 5. token 只放在内存和 WebView 的会话里，不写入 App 的持久化状态。
 
-`/v1/status` 仍然保留，因为仪表盘需要实例列表、在线状态和会话指标。
+`/dsh/v1/p/v1/status` 仍然保留，因为仪表盘需要实例列表、在线状态和会话指标。
 
 ## 为什么不做 token 推送
 
@@ -133,16 +137,17 @@ App 的行为：
 
 ### 信任边界
 
-系统只依赖两层边界：
+系统使用三层边界：
 
-1. **Tailscale tailnet**：只有登录同一 tailnet 的设备能建立连接；链路由 WireGuard 加密。
-2. **HTTPS 证书**：Tailscale 为 `<tailnet-host>` 签发证书；手机系统信任该证书。
+1. **内置网关 Basic Auth**：所有入口都经过网关，没有用户名和密码不能到达 DSH/helper。
+2. **DSH token + cookie**：进入 DSH 后仍要有效的 launch token 或 cookie。
+3. **HTTPS 证书**：Tailscale/Cloudflare/frp 提供的证书必须被手机信任。
 
-没有 Funnel，没有公网端口，也没有额外的端到端加密。tailnet 内的其他设备如果能拿到永久链接，就能访问对应 DSH。
+Tailscale Serve 仍然只对同一 tailnet 开放；Funnel、Cloudflare、frp 是公网入口，但都必须先通过网关密码。网关密码和永久链接是两层独立凭据。
 
 ### 永久链接是 bearer 凭据
 
-永久链接把 `secret` 放在路径里。任何拿到完整链接的人，只要在 tailnet 内，就能通过 helper 换到当前 token。需要按以下方式对待：
+永久链接把 `secret` 放在 `/dsh/v1/p/` 路径里。拿到完整链接的人仍然需要网关密码，才能通过 helper 换到当前 token。需要按以下方式对待：
 
 - 不要把永久链接发到公开聊天、 issue、日志或截图里。
 - 二维码等同于永久链接，不要随意张贴。
@@ -151,10 +156,11 @@ App 的行为：
 
 已经做的缓解：
 
-- helper 只监听 `127.0.0.1`，对外只经 Tailscale Serve 暴露。
-- 除 `/healthz` 外，helper 的 API 都要求 Bearer 密钥。
+- DSH 和 helper 只监听 `127.0.0.1`，对外只经 内置网关暴露。
+- 网关默认要求 Basic Auth；无凭据访问 `/dsh/v1/` 必须是 401。
+- 除 `/healthz` 外，helper 的 API 都要求机器密钥；通过网关时用 `X-DSH-Mobile-Secret`。
 - 永久链接的 302 响应带 `Referrer-Policy: no-referrer`。
-- 插件日志会把 `/p/<secret>/` 替换成 `/p/***/`。
+- 插件日志会把 `/dsh/v1/p/<secret>/` 替换成脱敏形式。
 - 状态目录权限 `0700`，状态文件权限 `0600`。
 - App 用 Android Keystore 的 AES-GCM 加密保存机器密钥，放在 `noBackupFilesDir`；卸载 App 即清除。
 
@@ -162,7 +168,7 @@ App 的行为：
 
 - launch token 只在一个 DSH 进程生命周期内有效；重启即换新。
 - 浏览器 cookie 默认 30 天；cookie 是带签名的 `HttpOnly` cookie，JavaScript 读不到。
-- 在 Tailscale Serve 后面，DSH 看到的是回环 HTTP，因此签发的 cookie 不带 `Secure` 标记；浏览器到 Tailscale 这一段仍然是 HTTPS，回环这一段不出机器。
+- 在 内置网关后面，DSH 看到的是回环 HTTP，因此签发的 cookie 不带 `Secure` 标记；浏览器到网关这一段仍然是 HTTPS，回环这一段不出机器。
 - 如果 DSH 自己直接监听 HTTPS，cookie 会带 `Secure`。
 
 ### 轮换与失效
@@ -172,7 +178,7 @@ App 的行为：
 | DSH 重启 | 下一次心跳后继续可用 | 旧链接失效 | 不受影响 |
 | 轮换配对密钥 | 旧链接立即失效 | 不受影响 | 需要重新扫码 |
 | helper 端口变化 | 旧链接失效，需要重新扫码 | 不受影响 | 需要重新配对 |
-| tailnet 域名变化 | 旧链接失效，需要重新扫码 | 不受影响 | 需要重新配对 |
+| 入口域名变化 | 旧链接失效，需要重新扫码 | 不受影响 | 需要重新配对 |
 | helper 停止 | 连接失败或 503 | 不受影响 | 仪表盘不可达 |
 | 实例离线 | 503 或跳到其他实例 | 可能仍能打开旧进程 | 状态显示离线 |
 
