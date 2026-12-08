@@ -17,6 +17,7 @@
 - 网关路径共享：Tailscale Serve/Funnel 只写一条指向网关的规则；helper 在 `/dsh/p`，所有实例在 `/dsh/v1`、`/dsh/v2` 下。
 - Android 多入口：`MachineConfig.endpoints`、扫码自动发现其他入口、当前入口切换和失败回退。
 - 网关认证：用户设置用户名和密码，插件只保存 scrypt 哈希；App 首次输入一次并加密保存。
+- 网关失败提示：Supervisor 读取本次启动新增的日志，按端口占用、权限、监听地址、模块加载、Node 模式和锁超时分类；设置页显示原因、实际监听地址、网关错误和最近日志。
 - 环境探测：平台、WSL、容器、Tailscale 安装与登录状态、tailnet 域名。
 - Serve/Funnel 对账：一条入口规则指向网关，Tailscale 端口可在设置中修改；不覆盖外部规则；不使用 `tailscale serve reset`。
 - 实例登记：实例标识、心跳、token URL 重写、会话指标。
@@ -62,7 +63,7 @@
 
 | 项 | 状态 |
 | --- | --- |
-| 插件 `node --test` | 本次通过（49 项） |
+| 插件 `node --test` | 本次通过（56 项） |
 | 插件隔离 DSH 启动 | 既有记录，本次未复验（临时 `DSH_HOME`，端口 3901；客户端模块出现在 boot manifest；API 200） |
 | 从 GitHub 安装 | 本次通过（临时 profile，不带提交号，安装默认分支；bundle 出现在 `--dump-config`） |
 | 真实 Tailscale 探测 | 既有记录，本次未复验（Running、tailnet 域名可读） |

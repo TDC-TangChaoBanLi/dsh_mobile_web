@@ -220,6 +220,37 @@ Windows 上如果 `npm install -g pnpm@10` 之后仍然找不到，检查 `%APPD
 
 只把 pnpm 放在当前终端 PATH 里，对已经在运行的 DSH 或从图形界面启动的 DSH Desktop 不生效。
 
+## 内置网关启动失败
+
+设置页的“接入状态”会显示具体原因，下方“内置网关”卡片会显示网关错误和最近日志。常见原因：
+
+| 原因代码 | 含义 | 处理 |
+| --- | --- | --- |
+| `gateway-port-in-use` | 监听端口已被占用，或被系统保留 | 换一个空闲端口，或结束占用端口的进程；改端口后同步 Tailscale/Cloudflare/frp 的本地目标 |
+| `gateway-port-permission` | 没有权限监听该端口 | 换端口；Windows 上检查系统保留的端口段 |
+| `gateway-listen-failed` | 监听地址在本机不可用 | 只填回环地址，例如 `127.0.0.1:41000` |
+| `gateway-process-exited` | 网关进程启动后立即退出 | 看 `gateway.log`；日志为空时优先怀疑 Electron 的 `ELECTRON_RUN_AS_NODE` 或执行策略 |
+| `gateway-not-listening` | 进程没有在 8 秒内监听端口 | 看 `gateway.log`，确认端口和启动参数 |
+| `gateway-lock-timeout` | 等待其它 DSH 实例完成网关启动超时 | 稍后重试；检查状态目录下的 `locks/gateway.lock` |
+| `gateway-module-failed` | 网关程序加载失败 | 重新安装插件；确认 Node/Electron 版本兼容 |
+| `gateway-run-as-node-failed` | DSH Desktop 没有以 Node 模式运行网关 | 改用 `dsh web`，或检查 Electron 的 RunAsNode 设置 |
+
+排查时可以执行：
+
+```bash
+# Linux/WSL
+ss -ltnp | grep -E '39770|39771'
+curl -i http://127.0.0.1:<实际端口>/__dsh_gateway/healthz
+
+# Windows PowerShell
+Get-NetTCPConnection -LocalPort <实际端口> -State Listen
+curl.exe -i http://127.0.0.1:<实际端口>/__dsh_gateway/healthz
+```
+
+Windows 启用 WSL 镜像网络时，WSL 的临时端口段会被 Windows 当作保留区间；如果默认 `39770` 落在其中，Windows 进程绑定会得到 `EADDRINUSE`，但 `netstat` 看不到监听者。此时换一个区间外的端口（例如 `127.0.0.1:41000`）即可。
+
+网关是独立进程，插件更新后不会自动替换正在运行的旧网关。如果端口和日志都正常，但行为像旧版本，先结束网关进程或改一次监听端口再改回来，强制重启网关。
+
 ## 401：认证失败
 
 含义：Host 已经通过信任检查，但请求没有有效 token 或 cookie。
@@ -432,6 +463,7 @@ WorkManager 只是兜底：它的周期任务最小间隔是 15 分钟，而且�
 | --- | --- |
 | 插件状态 | `~/.dsh-mobile-remote/`（或 `DSH_MOBILE_STATE_DIR`） |
 | helper 日志 | 状态目录下的 `helper.log` |
+| 网关日志 | 状态目录下的 `gateway.log` |
 | 实例 token 记录 | 状态目录下的 `instances/<id>.json` |
 | 事件 | 状态目录下的 `events.jsonl` |
 | DSH 配置层 | `dsh --profile web --dump-config` |
@@ -457,6 +489,6 @@ App 设置里有“清除数据”。清除后：
 2. `tailscale status` 和 `tailscale serve status`；
 3. `curl -i https://<tailnet-host>/healthz`；
 4. App 白屏诊断卡片中的 WebView 版本和控制台错误；
-5. `helper.log` 的最后几十行（先脱敏）。
+5. `helper.log` 和 `gateway.log` 的最后几十行（先脱敏）。
 
 有了这些信息，才能区分是网络、证书、Host 信任、token、helper 还是 WebView 引擎问题。

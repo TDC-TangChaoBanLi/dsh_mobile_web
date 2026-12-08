@@ -57,7 +57,7 @@
 - 修改 `p_gateway` 后，`u_gateway_local` 随之变化；Tailscale 由插件自动改写目标，Cloudflare、frp、TryCloudflare 和手动 Serve 必须自己同步修改本地目标。
 - 如果外部隧道仍指向旧端口，会出现 502，或者请求被送到 helper 后返回 `unknown path`。
 - 公网地址和二维码是否变化取决于 `u_public`；只改网关本地端口时，公网地址通常不变，但外部隧道必须同步。
-- 网关端口被其他程序占用时，插件不会自动换端口：网关进程启动失败，公网入口被禁用，页面显示 `gateway-spawn-failed` 或 `gateway-not-running`。需要释放端口，或修改网关监听地址并同步所有外部隧道。
+- 网关端口被其他程序占用或被系统保留时，插件不会自动换端口：设置页会显示 `gateway-port-in-use` 或 `gateway-port-permission`，并给出具体监听地址和网关日志。需要释放端口，或修改网关监听地址并同步所有外部隧道。
 
 ## Tailscale Serve 与 Funnel
 
@@ -94,6 +94,8 @@ Tailscale 在 Windows 宿主机、DSH 在 WSL 时，插件看不到 Windows 的 
 保存后，插件用这个地址生成永久入口和二维码。已添加的 Manual 入口可以在接入方式卡片里点“编辑”修改名称和公网地址，不需要删除重建。修改地址后要重新扫码。
 
 Windows 上的规则仍然只有一条，本地目标必须是 `u_gateway_local`；不需要为 helper 和 DSH 各配一个端口。
+
+插件里默认启用的“Tailscale 内网”和“Tailscale Funnel”接入方式在 WSL 里看不到 Windows 的 Tailscale，会显示 `tailscale-missing`。使用 Manual 入口时可以把这两条内置 Tailscale 接入方式禁用；即使不禁用，Manual 作为主入口时这些 Tailscale 专属错误也不会再阻塞“接入状态”。
 
 ### 手动命令
 

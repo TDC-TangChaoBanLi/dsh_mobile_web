@@ -187,7 +187,7 @@ $ts = 'C:\Program Files\Tailscale\tailscale.exe'
 
 如果使用 Funnel，把 `serve` 换成 `funnel --bg --yes`，端口只能是 443、8443 或 10000。先在 Windows PowerShell 执行 `curl.exe -i http://127.0.0.1:39770/__dsh_gateway/healthz`，返回 401 才说明 Windows 能访问 WSL 的网关；否则先启用 WSL 镜像网络或做本机转发。手机访问 Windows 节点的 tailnet 主机名。DSH 仍需要信任这个公网域名；插件默认会自动写入 `connection.trustedHosts`，页面提示 `trusted-host-missing` 时点“自动写入 trusted-host”。
 
-然后在插件“接入方式”里添加一条 Manual 入口：名称任意，公网地址填 Windows Serve/Funnel 的完整 HTTPS 地址，例如 `https://<Windows 节点域名>:39761`。已添加的 Manual 入口可以直接点“编辑”修改；不需要配置 helper 或实例的单独端口。
+然后在插件“接入方式”里添加一条 Manual 入口：名称任意，公网地址填 Windows Serve/Funnel 的完整 HTTPS 地址，例如 `https://<Windows 节点域名>:39761`。已添加的 Manual 入口可以直接点“编辑”修改；不需要配置 helper 或实例的单独端口。插件里默认的“Tailscale 内网”和“Tailscale Funnel”接入方式在 WSL 里看不到 Windows 的 Tailscale，可以禁用；Manual 作为主入口时，`tailscale-missing` 不会阻塞接入状态。
 
 以上环境安装完成后，都继续第二步配置 Tailscale 控制台。
 
@@ -318,6 +318,9 @@ dsh plugin --profile web add "github:TDC-TangChaoBanLi/dsh_mobile_plugin"
 | 未启用 HTTPS 证书 / `tailscale-https-disabled` | 控制台 DNS 页面开启 MagicDNS 和 HTTPS Certificates |
 | 缺少 tailnet DNS 名称 / `tailnet-dns-missing` | 在控制台开启 MagicDNS，确认电脑上的 Tailscale 已登录 |
 | 未信任 tailnet 域名 / `trusted-host-missing` | 点“自动写入 trusted-host”，按提示重启 DSH |
+| 网关端口被占用或被系统保留 / `gateway-port-in-use` | 在“内置网关”卡片换一个空闲端口，例如 `127.0.0.1:41000`，保存后点“重新检测” |
+| 网关没有权限监听 / `gateway-port-permission` | 换端口；Windows 上避开 WSL 和 Hyper-V 保留的端口段 |
+| 网关启动失败 / `gateway-process-exited` | 看“内置网关”卡片里的最近日志；日志为空时优先检查 Electron 的 Node 模式或改用 `dsh web` |
 | helper 未运行或无响应 | 点“重启 helper”；仍失败时查看状态目录下的 `helper.log` |
 | 机器离线 | 在电脑上启动 Tailscale，确认 `tailscale status` 显示 Running，或托盘显示 Connected |
 
