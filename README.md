@@ -6,12 +6,12 @@
 
 可以记成：**1 个内置网关 + 1 个 helper + 1 个 DSH**。DSH 和 helper 只监听回环地址，手机通过 Tailscale 或公网入口先到网关，再由网关按 `/dsh/vN` 路径转发。
 
-| 端口/位置 | 默认值 | 作用 |
+| 名称 | 默认值 | 作用 |
 | --- | --- | --- |
-| DSH 本地端口 | 3080 | DSH Web 实际监听端口 |
-| helper 本地端口 | 39765 | helper 实际监听端口；被占用时自动改用空闲端口 |
-|内置网关 | 127.0.0.1:39770 | 统一认证和路径转发 |
-| 公网入口 | 443 | Tailscale Serve/Funnel、Cloudflare、TryCloudflare 或 frp |
+| `p_dsh` | 3080 | DSH Web 实际监听端口 |
+| `p_helper_http` | 39765 | helper 实际监听端口；被占用时自动改用空闲端口 |
+| `p_gateway` | 39770 | 内置网关端口，统一认证和路径转发 |
+| `p_public` | 由入口决定 | Tailscale Serve/Funnel、Cloudflare、TryCloudflare 或 frp 的公网 HTTPS 端口 |
 
 ```text
 手机 App / 浏览器
@@ -21,17 +21,17 @@ Tailscale Serve/Funnel 或 Cloudflare/frp/TryCloudflare
    │ 只转发到一个本地端口
    ▼
 内置网关（Basic Auth）
-   ├─ /dsh/v1/p/*  -> helper
+   ├─ /dsh/p/*  -> helper
    ├─ /dsh/v1/*    -> DSH 实例 1
    └─ /dsh/v2/*    -> DSH 实例 2
 ```
 
-- `v1` 是第一个实例，`v2`、`v3` 依次分配；helper 固定在 `/dsh/v1/p`。
+- `v1` 是第一个实例，`v2`、`v3` 依次分配；helper 固定在 `/dsh/p`。
+- Tailscale Funnel 只开放 `443`、`8443`、`10000` 三个端口，插件需要占用其中一个，剩下两个可以给其他服务。
 - 网关没运行或没设置密码时，所有公网入口默认不可用。
 - 网关密码只在每台手机首次添加时输入一次，App 会加密保存，不需要每次复制。
-- 旧的根路径链接会失效，升级后需要重新扫码。
 
-公网接入的完整步骤、网关配置和各入口示例见 [公网接入](docs/public-access.md)。
+公网接入的完整步骤、网关配置和各入口示例见 [公网接入](docs/public-access.md)；端口和地址的固定名称见 [端口与地址名称](docs/ports-and-urls.md)。
 
 ## 仓库与下载
 
@@ -107,7 +107,9 @@ Docker 把 `podman` 换成 `docker` 即可。进入容器后用 `tailscale statu
 
 ### WSL
 
-插件在 DSH 所在环境执行 `tailscale`，所以 DSH 在 WSL 就要把 Tailscale 装在 WSL 里：
+插件在 DSH 所在环境执行 `tailscale`，所以有两种用法。
+
+方案 A（推荐）：在 WSL 里安装 Tailscale，插件可以自动探测和写入 Serve/Funnel 规则。
 
 ```bash
 curl -fsSL https://tailscale.com/install.sh | sh
@@ -116,7 +118,13 @@ sudo tailscale set --operator=$USER
 tailscale status
 ```
 
-如果 Tailscale 只装在 Windows、WSL 里没有，使用下面的“手动配置”：在 Windows PowerShell 为实例和 helper 各写一条 Serve 规则，目标一般是 `127.0.0.1`；访问不到 WSL 回环端口时改用 `wsl hostname -I` 的地址。这时手机访问 Windows 节点。同一台电脑同时出现 Windows 和 WSL 两个 Tailscale 节点是正常的；方案 A 下手机访问 WSL 节点。
+方案 B：Tailscale 只在 Windows 宿主机。这时 WSL 里没有 `tailscale` 命令，插件无法自动写规则，但也不需要为 helper 和 DSH 各写一条规则；只需要在 Windows 上写一条指向内置网关的规则：
+
+```powershell
+& "C:\Program Files\Tailscale\tailscale.exe" serve --bg --https=443 http://127.0.0.1:39770
+```
+
+Windows 必须能访问 WSL 的 `127.0.0.1:39770`。先在 Windows PowerShell 执行 `curl.exe -i http://127.0.0.1:39770/__dsh_gateway/healthz`，返回 401 才说明通了。使用 Funnel 时把 `serve` 换成 `funnel --yes`，端口只能是 443、8443 或 10000。手机访问 Windows 节点的 tailnet 主机名；同一台电脑同时出现 Windows 和 WSL 两个 Tailscale 节点是正常的。
 
 ## 二、配置 Tailscale 控制台
 
@@ -171,7 +179,7 @@ Node.js 需要 22 或更高。没有 npm 时可以用 `corepack enable` 和 `cor
 | 未信任 tailnet 域名 | 点“自动写入 trusted-host”，按提示重启 DSH |
 | helper 未运行或无响应 | 点“重启 helper”；仍失败时查看 `helper.log` |
 
-处理完点“重新检测”，必要时点“重建 Serve 映射”。Windows 权限不足时的两条管理员命令见 [安装与配置](docs/install.md#三安装-dsh-插件)；详细错误说明见 [安装与配置](docs/install.md#四检查电脑端是否正常) 和 [排障](docs/troubleshooting.md)。
+处理完点“重新检测”，必要时点“重建 Serve 映射”。Windows 权限不足时的管理员命令见 [安装与配置](docs/install.md#三安装-dsh-插件)；详细错误说明见 [安装与配置](docs/install.md#四检查电脑端是否正常) 和 [排障](docs/troubleshooting.md)。
 
 ## 五、网关与公网入口
 
@@ -179,16 +187,15 @@ Node.js 需要 22 或更高。没有 npm 时可以用 `corepack enable` 和 `cor
 
 ```text
 https://<入口>/dsh/v1/        -> DSH 实例 1
-https://<入口>/dsh/v1/p/...   -> helper
+https://<入口>/dsh/p/...   -> helper
 https://<入口>/dsh/v2/        -> DSH 实例 2
 ```
 
 - 在 **设置 → DSH 移动端 →内置网关** 设置用户名和密码，保存并重载。
 -内置网关未运行或密码未设置时，入口不可用；页面会显示具体原因。
 - Tailscale 内网用 `tailscale serve --bg --https=443 http://127.0.0.1:39770`。
-- Tailscale Funnel 用 `tailscale funnel --bg --yes --https=443 http://127.0.0.1:39770`。
+- Tailscale Funnel 用 `tailscale funnel --bg --yes --https=8443 http://127.0.0.1:39770`；Funnel 只支持 443、8443、10000 三个端口。
 - Cloudflare、TryCloudflare、frp 都只需要一个域名/隧道指向 `http://127.0.0.1:39770`；完整示例见 [公网接入](docs/public-access.md)。
-- 旧的根路径链接会失效，升级后重新扫码一次。
 
 ## 六、手机 App 扫码连接
 

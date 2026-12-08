@@ -19,7 +19,7 @@
 ## 常用命令
 
 ```bash
-# 插件单元测试（42 项）
+# 插件单元测试（49 项）
 tools/verify-plugin.sh
 
 # 隔离 DSH：临时 DSH_HOME，端口 3901
@@ -84,14 +84,14 @@ sdk.dir=~/project/android-sdk
 - `ctx.connection.requestRejection(req)` 复用 DSH 的 Host/Origin 和 cookie 准入。
 - `ctx.webServer.port` 是 DSH 实际监听端口。
 - `ctx.get('configEditor')` 用于持久化配置；没有时要在页面提供手动降级。
-- 单端口网关配置保存在 `config.json` 的 `settings.gateway`；实例路径在 `settings.instancePaths`；接入方式在 `settings.routes`。旧 `settings.manual` 只作为迁移输入，会转成一条 `external` 接入方式。
+- 单端口网关配置保存在 `config.json` 的 `settings.gateway`；实例路径在 `settings.instancePaths`；接入方式在 `settings.routes`。
 - 插件页面用 `fetch('/dsh-mobile/api/state')` 和 `/dsh-mobile/api/action`，依赖 DSH 的 cookie 认证。
 
 ### 单端口网关
 
 - 所有公网入口只指向 `127.0.0.1:39770` 的内置网关；DSH/helper 只监听回环地址。
-- 路径：`/dsh/v1` 是第一个实例，`/dsh/v1/p` 是 helper；实例按 `v1`、`v2` 持久化。
-- 内置网关在转发前去掉 `/dsh/vN` 前缀；helper 不剥前缀，由 helper 按 `settings.helperBasePath` 自己处理。
+- 路径：`/dsh/v1` 是第一个实例，`/dsh/p` 是 helper；实例按 `v1`、`v2` 持久化。helper 路径是常量，不提供配置项。
+- 内置网关先匹配 `/dsh/p/*`，再匹配 `/dsh/vN/*`；实例路径去掉 `/dsh/vN` 前缀，helper 不剥前缀，由 helper 按常量 `/dsh/p` 自己处理。
 - 网关 Basic Auth 占用 `Authorization`，所以 helper 通过网关时用 `X-DSH-Mobile-Secret`；网关转发前删除 `Authorization`，DSH 路由再删除机器密钥。
 - 无凭据访问 `/dsh/v1/` 必须是 401；返回 200 表示认证漏配，插件应禁用公共入口。
 - 网关由 `GatewaySupervisor` 作为独立 Node 进程启动和守护；插件写 `gateway.json` 并探测，不依赖外部反向代理。
@@ -103,7 +103,8 @@ sdk.dir=~/project/android-sdk
 - WebView 访问实例，先向 helper 取 token URL。
 - `MachineConfig` 支持多个 `endpoints`；扫码一个入口后从 `/v1/status` 的 `machine.routes` 自动发现其他入口；切换入口不需要重新扫码。
 - 网关密码存在 `MachineConfig.authUser/authPassword`（Keystore 加密）；HelperApi 有网关凭据时发送 Basic + `X-DSH-Mobile-Secret`，否则退回 Bearer。
-- `PairingLinkCodec` 同时接受旧 `/p/<secret>/` 和新 `/dsh/v1/p/<secret>/`；新链接的 `baseUrl` 含 `/dsh/v1/p`。
+- 端口和地址的固定名称见 `ports-and-urls.md`；Tailscale Funnel 只允许 443、8443、10000。
+- `PairingLinkCodec` 只接受 `/dsh/p/<secret>/`；`baseUrl` 必须包含 `/dsh/p`。
 - WebView 用 `setHttpAuthUsernamePassword` 和 `onReceivedHttpAuthRequest` 处理网关 Basic Auth；真机需验证子资源和 WebSocket。
 - DSH 0.2.2 前端产物使用 `Object.hasOwn`（Chrome 93）、`Array.prototype.at`（Chrome 92）和 class static block（Chrome 94）；WebView 低于 94 会白屏。
 - DSH 0.2.2 的 portaled 菜单使用 CSS 锚点定位（`anchor-name`、`position-anchor`、`anchor()`），需要 Chrome 125 及以上。低于 125 时页面能打开，但模型、权限、工作区等下拉菜单没有内容。App 用 `WebViewViewportFix.probe` 放置真实锚点和面板探测，失败时显示诊断卡片。
@@ -159,6 +160,7 @@ sdk.dir=~/project/android-sdk
 - **不要提交 keystore、密码、配对密钥、token**。日志和文档中的主机名、密钥要脱敏。
 - **Windows 上的 DSH 可能有两种形态**：DSH Desktop 通过 **Plugins → Add plugin** 安装插件，使用自己的 profile，不要用 `--profile web`；`dsh web` 才用 `--profile web`。插件通过 `config.tailscaleBin`、`DSH_MOBILE_TAILSCALE_BIN`、`PATH`、标准安装目录依次查找 `tailscale.exe`。
 - **Windows 的 `tailscale serve` 权限因版本和安装方式而异**。在 Tailscale 1.104.7 上，普通 PowerShell 可以写入和删除 Serve 规则；不要把“必须管理员”写死。文档应让用户先按普通用户尝试，失败后再用管理员 PowerShell 或手动规则。
+- **WSL + Windows Tailscale**：如果 Tailscale 只在 Windows，插件在 WSL 里看不到它，但只需要在 Windows 写一条指向 `http://127.0.0.1:39770` 的 Serve/Funnel 规则，不要为 helper 和 DSH 各写一条。先用 Windows 的 `curl.exe http://127.0.0.1:39770/__dsh_gateway/healthz` 确认能访问 WSL 网关。
 - **DSH 页面的系统返回映射**：DSH Web DOM 用 `[data-sidebar-right-expand="true"]` 打开右侧边栏，`[data-sidebar-right-toggle="true"]` 收起右侧边栏，`[data-shortcut-modal="sidebar"]` 是左侧导航（打开时 `rect.left >= 0`），`[data-sidebar-toggle="true"]` 关闭左侧导航。App 的返回顺序是右栏 → 聊天、左栏 → 聊天、聊天 → `moveTaskToBack(true)` 保留 WebView；左侧栏关闭按钮在动画期间可能尚未可见，需要短暂重试。
 - **DSH Desktop 运行在 Electron 下**。插件拉起 helper 时设置 `ELECTRON_RUN_AS_NODE=1`，让 Desktop 的可执行文件以 Node 方式运行 helper；普通 Node 会忽略该变量。若 Electron fuses 禁止该模式，helper 会启动失败，页面和 `helper.log` 会显示原因。
 - **Android 构建的 JDK 下载可能很慢**。Kotlin Toolchain 默认会下载 Temurin JDK 25；网络受限时可以临时把 `androidApp/module.yaml` 的 `settings.jvm.jdk.selectionMode` 设为 `javaHome`，并 `export JAVA_HOME` 指向本机 JDK 25，验证后还原，不要把环境特定的设置提交。

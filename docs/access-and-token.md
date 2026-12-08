@@ -13,12 +13,12 @@ App 也不需要 helper 主动推送 token。helper 已经提供按需读取的 
 | 链接 | 形态 | 是否含 token | 生命周期 | 用途 |
 | --- | --- | --- | --- | --- |
 | 直达链接 | `https://<入口>/dsh/v1/?token=<token>` | 是 | 随 DSH 进程 token 变化；DSH 重启后旧链接失效 | 临时打开、helper 未运行时的降级手段 |
-| 永久入口 | `https://<入口>/dsh/v1/p/<secret>/` | 否 | 只要入口域名、helper basePath 和配对密钥不变就可用 | 书签、主屏幕、二维码、App 配对 |
+| 永久入口 | `https://<入口>/dsh/p/<secret>/` | 否 | 只要入口域名、helper 路径和配对密钥不变就可用 | 书签、主屏幕、二维码、App 配对 |
 
 指定实例时，永久入口是：
 
 ```text
-https://<入口>/dsh/v1/p/<secret>/i/<instance-id>
+https://<入口>/dsh/p/<secret>/i/<instance-id>
 ```
 
 不指定实例时，helper 依次选择：
@@ -65,7 +65,7 @@ instances/<instance-id>.json
 
 插件按 `settings.heartbeatMs` 周期性刷新这条记录，默认每 10 秒一次。DSH 重启后，新进程生成新 token，下一次心跳会用新 token 覆盖 `accessUrl`。
 
-helper 处理 `/dsh/v1/p/<secret>/` 时：
+helper 处理 `/dsh/p/<secret>/` 时：
 
 1. 读取 `config.json`，用常数时间比较路径中的 `secret`；
 2. 读取 `instances/*.json`，按默认实例或指定实例选出记录；
@@ -82,8 +82,9 @@ helper 处理 `/dsh/v1/p/<secret>/` 时：
 
 - 机器标识 `machineId`；
 - 32 字节配对密钥 `secret`；
-- 实例的对外 HTTPS 端口；
-- helper 的对外 HTTPS 端口。
+- helper 的公开基础路径 `/dsh/p`；
+- 实例路径 `v1`、`v2` 等；
+- 各接入方式当前配置的公网地址和 Tailscale 端口，直到用户主动修改。
 
 插件不固定、也不长期保存 DSH 的 launch token。`instances/<id>.json` 里确实会短暂保存当前 token URL，但每次心跳都会覆盖；DSH 重启后旧 token 立即失效。
 
@@ -101,8 +102,8 @@ helper 提供两个按需读取的接口：
 
 | 接口 | 返回 | 用途 |
 | --- | --- | --- |
-| `GET /dsh/v1/p/v1/status` | 机器、实例列表、每个实例的 `accessUrl` 和 `permanentUrl` | 仪表盘刷新 |
-| `GET /dsh/v1/p/v1/instances/<id>/token` | `{ "v": 1, "url": "<当前 token URL>" }` | 打开实例前取最新 token |
+| `GET /dsh/p/v1/status` | 机器、实例列表、每个实例的 `accessUrl` 和 `permanentUrl` | 仪表盘刷新 |
+| `GET /dsh/p/v1/instances/<id>/token` | `{ "v": 1, "url": "<当前 token URL>" }` | 打开实例前取最新 token |
 
 两个接口都要求机器密钥。通过 内置网关时 `Authorization` 已被 Basic Auth 占用，所以使用：
 
@@ -114,13 +115,13 @@ X-DSH-Mobile-Secret: <secret>
 
 App 的行为：
 
-1. 打开实例前调用 `/dsh/v1/p/v1/instances/<id>/token`；
+1. 打开实例前调用 `/dsh/p/v1/instances/<id>/token`；
 2. 拿到 URL 后交给 WebView；
 3. WebView 访问后 DSH 签发 30 天 cookie；
 4. 如果 WebView 收到 401，App 重新取 token 并重载，最多自动重试两次；
 5. token 只放在内存和 WebView 的会话里，不写入 App 的持久化状态。
 
-`/dsh/v1/p/v1/status` 仍然保留，因为仪表盘需要实例列表、在线状态和会话指标。
+`/dsh/p/v1/status` 仍然保留，因为仪表盘需要实例列表、在线状态和会话指标。
 
 ## 为什么不做 token 推送
 
@@ -147,7 +148,7 @@ Tailscale Serve 仍然只对同一 tailnet 开放；Funnel、Cloudflare、frp �
 
 ### 永久链接是 bearer 凭据
 
-永久链接把 `secret` 放在 `/dsh/v1/p/` 路径里。拿到完整链接的人仍然需要网关密码，才能通过 helper 换到当前 token。需要按以下方式对待：
+永久链接把 `secret` 放在 `/dsh/p/` 路径里。拿到完整链接的人仍然需要网关密码，才能通过 helper 换到当前 token。需要按以下方式对待：
 
 - 不要把永久链接发到公开聊天、 issue、日志或截图里。
 - 二维码等同于永久链接，不要随意张贴。
@@ -160,7 +161,7 @@ Tailscale Serve 仍然只对同一 tailnet 开放；Funnel、Cloudflare、frp �
 - 网关默认要求 Basic Auth；无凭据访问 `/dsh/v1/` 必须是 401。
 - 除 `/healthz` 外，helper 的 API 都要求机器密钥；通过网关时用 `X-DSH-Mobile-Secret`。
 - 永久链接的 302 响应带 `Referrer-Policy: no-referrer`。
-- 插件日志会把 `/dsh/v1/p/<secret>/` 替换成脱敏形式。
+- 插件日志会把 `/dsh/p/<secret>/` 替换成脱敏形式。
 - 状态目录权限 `0700`，状态文件权限 `0600`。
 - App 用 Android Keystore 的 AES-GCM 加密保存机器密钥，放在 `noBackupFilesDir`；卸载 App 即清除。
 
@@ -177,8 +178,9 @@ Tailscale Serve 仍然只对同一 tailnet 开放；Funnel、Cloudflare、frp �
 | --- | --- | --- | --- |
 | DSH 重启 | 下一次心跳后继续可用 | 旧链接失效 | 不受影响 |
 | 轮换配对密钥 | 旧链接立即失效 | 不受影响 | 需要重新扫码 |
-| helper 端口变化 | 旧链接失效，需要重新扫码 | 不受影响 | 需要重新配对 |
-| 入口域名变化 | 旧链接失效，需要重新扫码 | 不受影响 | 需要重新配对 |
+| helper 本地端口变化 | 不受影响 | 不受影响 | 不受影响 |
+| 入口域名或端口变化 | 旧链接失效，需要重新扫码 | 不受影响 | 需要重新配对 |
+| 内置网关端口变化 | 不受影响，但外部隧道要同步改目标 | 不受影响 | 外部隧道改好后不受影响 |
 | helper 停止 | 连接失败或 503 | 不受影响 | 仪表盘不可达 |
 | 实例离线 | 503 或跳到其他实例 | 可能仍能打开旧进程 | 状态显示离线 |
 

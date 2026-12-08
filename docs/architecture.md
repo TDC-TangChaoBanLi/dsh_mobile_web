@@ -47,30 +47,32 @@ flowchart LR
 
 ## 端口与路径
 
-| 端口 | 默认值 | 监听位置 | 手机能否直接访问 |
+| 名称 | 默认值 | 监听位置 | 手机能否直接访问 |
 | --- | --- | --- | --- |
-| DSH 本地端口 `p_dsh` | 3080 | 电脑回环地址 | 否 |
-| helper 本地端口 `p_helper_http` | 39765 | 电脑回环地址 | 否 |
-|内置网关 `p_gateway` | 39770 | 电脑回环地址 | 否 |
-| 公网入口 | 443 | Tailscale/Cloudflare/frp | 是 |
+| `p_dsh` | 3080 | 电脑回环地址 | 否 |
+| `p_helper_http` | 39765 | 电脑回环地址 | 否 |
+| `p_gateway` | 39770 | 电脑回环地址 | 否 |
+| `p_public` | 由入口决定 | Tailscale/Cloudflare/frp | 是 |
+
+完整名称和公式见 [端口与地址名称](ports-and-urls.md)。
 
 路径约定：
 
 ```text
 https://<入口>/dsh/v1/        -> DSH 实例 1
-https://<入口>/dsh/v1/p/...   -> helper
+https://<入口>/dsh/p/...   -> helper
 https://<入口>/dsh/v2/        -> DSH 实例 2
 ```
 
 - `vN` 由 `settings.instancePaths` 持久化；第一个实例固定 `v1`。
-- helper 固定在 `/dsh/v1/p`，由 `settings.helperBasePath` 配置。
--内置网关 用 `handle_path /dsh/vN/*` 去掉实例前缀，DSH 仍按根路径运行。
--内置网关 对 helper 不剥前缀，helper 自己按 basePath 处理。
+- helper 固定在 `/dsh/p`，不提供配置项。
+- 内置网关先匹配 `/dsh/p/*`，再匹配 `/dsh/vN/*`。
+- 内置网关对实例路径去掉 `/dsh/vN` 前缀，DSH 仍按根路径运行；对 helper 不剥前缀，helper 自己按 `/dsh/p` 处理。
 
 ## 网关认证
 
 -内置网关 使用 Basic Auth；用户名默认 `dsh`，密码由用户在插件里设置。
-- 插件只保存 bcrypt 哈希，不保存明文。
+- 插件只保存 scrypt 哈希，不保存明文。
 - App 通过 `Authorization: Basic` 访问网关；helper 额外使用 `X-DSH-Mobile-Secret`，因为 `Authorization` 已被网关占用。
 -内置网关在转发给 DSH/helper 前删除 `Authorization`；DSH 看不到网关密码，helper 也看不到。
 - 无凭据访问 `__dsh_gateway/healthz` 必须是 `401`；如果返回 `200`，插件判定认证漏配并禁用入口。这个探针不会和 DSH 自身的 401 混淆。
@@ -79,7 +81,7 @@ https://<入口>/dsh/v2/        -> DSH 实例 2
 
 DSH Web 默认监听 `3080`。如果端口已被占用，DSH 启动会因 `EADDRINUSE` 失败，不会自动切换；需要换端口时显式传入 `--port`。
 
-插件读取 `ctx.webServer.port`，把当前实例的端口写进 gateway.json 的 `handle_path /dsh/vN/*`。实例端口变化后，插件重新生成 gateway.json 并 reload。外部隧道（cloudflared/frpc）只需要指向固定的网关端口 39770，不需要跟着 DSH 端口变化。
+插件读取 `ctx.webServer.port`，把当前实例的端口写进 gateway.json 的 `/dsh/vN` 目标。实例端口变化后，插件重新生成 gateway.json 并 reload。外部隧道（cloudflared/frpc）只需要指向 `u_gateway_local`，不需要跟着 DSH 端口变化。
 
 ## Host 与 Origin 信任
 
@@ -172,7 +174,7 @@ WorkManager 每 15 分钟轮询一次 `/v1/events`，作为前台服务无法运
 - 没有安装 Tailscale，或 Tailscale 未登录（只影响 Tailscale 入口）。
 - 当前用户不是 Tailscale 操作员，无法写入 Serve 规则。
 - Tailscale HTTPS 未启用或证书未签发。
-- 容器或 WSL 中无法操作宿主机的 Tailscale。
+- 容器或 WSL 中无法操作宿主机的 Tailscale；此时需要用户在宿主机手动把 Serve/Funnel 指向 `u_gateway_local`。
 - helper 未运行，或端口被占用。
 - DSH 版本不满足插件的 `engines.dsh` 范围。
 

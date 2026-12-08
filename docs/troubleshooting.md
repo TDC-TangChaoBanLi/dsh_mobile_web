@@ -6,15 +6,15 @@
 
 ```text
 https://<入口>/dsh/v1/        -> DSH
-https://<入口>/dsh/v1/p/...   -> helper
+https://<入口>/dsh/p/...   -> helper
 ```
 
 - **401**：网关 Basic Auth 生效，输入你在插件里设置的网关密码。App 首次添加设备时输入一次，之后会自动保存。
 - **无凭据也能打开**：说明 Basic Auth 漏配。插件应显示 `gateway-auth-bypass` 并禁用入口；检查 gateway.json 是否被手动改过。网关探针使用 `/__dsh_gateway/healthz`，不会和 DSH 自身的 401 混淆。
 - **502/504**：内置网关在运行，但 DSH/helper 端口不对或进程未启动。检查 `gateway.json` 里的 `targets` 端口和实例实际端口。
-- **连接被拒绝**：内置网关 没运行。启动 内置网关进程，或在插件里填对 gateway.json 路径。
+- **连接被拒绝**：内置网关没运行。启动网关进程，或在插件里检查 `gateway.json` 路径。
+- **helper 返回 `unknown path`**：请求到了 helper 39765，而不是网关 39770。检查 Tailscale/Cloudflare/frp 的本地目标是否指向 `u_gateway_local`；不要为 helper 和 DSH 各写一条规则。
 - **App 子资源一直 401**：WebView 的 Basic Auth 回调没有生效。先用系统浏览器验证，再把 App 版本和页面地址发回来。
-- **旧二维码打不开**：路径已改为 `/dsh/v1/p`，重新扫码一次。
 
 
 ## App 打开实例后白屏，但同一链接在手机浏览器正常
@@ -357,10 +357,10 @@ tailscale serve status
 - Windows：`tailscale serve` 写权限不足。先在普通 PowerShell 里测试；如果出现 `access denied`，用管理员 PowerShell 执行同样的 Serve 命令，或让 DSH 以管理员权限运行。DSH Desktop 不需要默认以管理员运行，先让插件尝试。
 - Windows Desktop：页面显示 `tailscale-missing`，通常是 `tailscale.exe` 不在 PATH 和标准目录。设置 `tailscaleBin` 或用户环境变量 `DSH_MOBILE_TAILSCALE_BIN`，然后完全退出并重新启动 Desktop。
 - Windows Desktop：helper 启动失败。插件已用 `ELECTRON_RUN_AS_NODE=1` 让 Electron 以 Node 方式运行 helper；如果 Electron 的 fuses 禁止该模式，需要用 Node 手动启动 helper，或改用 `dsh web`。
-- WSL：插件在 WSL 内找不到 `tailscale`，或者 Tailscale 只安装在 Windows。优先在 WSL 内安装 Linux 版 Tailscale；只用 Windows Tailscale 时，按 [安装与配置：手动配置](install.md#五手动配置看不到-tailscale-时) 为实例和 helper 各写一条 Serve 规则。
-- 目标端口被别的 Serve 规则占用；插件会自动换端口，不会覆盖别人的规则。
+- WSL：插件在 WSL 内找不到 `tailscale`，或者 Tailscale 只安装在 Windows。优先在 WSL 内安装 Linux 版 Tailscale；只用 Windows Tailscale 时，在 Windows 上写一条指向 `http://127.0.0.1:39770` 的 Serve/Funnel 规则，不要为实例和 helper 各写一条。
+- 目标端口被别的 Serve 规则占用；插件会报告 `serve-port-in-use`，不会覆盖别人的规则。请在“接入方式”里换一个端口，或先停用冲突的接入方式。
 - DSH 的 `3080` 被占用：DSH 不会自动换端口，启动会失败。用 `--port 0` 让系统分配空闲端口，或显式指定一个空闲端口；插件会读取实际端口并更新 Serve 目标。
-- 端口被 Tailscale 拒绝；插件会尝试下一个候选端口，超过次数后报告失败。先确认控制台 DNS 页面已启用 MagicDNS 和 HTTPS 证书（<https://login.tailscale.com/admin/dns>）。
+- 端口被 Tailscale 拒绝；插件会报告具体错误，不会自动换端口。先确认控制台 DNS 页面已启用 MagicDNS 和 HTTPS 证书（<https://login.tailscale.com/admin/dns>），Funnel 还要确认端口是 443、8443 或 10000。
 - 手动执行过 `tailscale serve reset`，把插件规则清掉了；在插件页面点“刷新”或重启 DSH 重新对账。
 
 不要用 `tailscale serve reset` 清理本项目；插件页面提供“清理”操作，只删除自己拥有的规则。

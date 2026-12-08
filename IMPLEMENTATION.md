@@ -13,18 +13,17 @@
 ## 实现范围
 
 - 单端口网关：内置网关在回环地址提供 Basic Auth 和 `/dsh/vN` 路径；DSH/helper 只监听回环地址。
-- 实例路径：`v1`、`v2` 依次分配并持久化；helper 固定在 `/dsh/v1/p`。
-- 网关路径共享：Tailscale Serve/Funnel 只占一个 443/8443 端口，helper 和所有实例都在 `/dsh/v1` 下。
+- 实例路径：`v1`、`v2` 依次分配并持久化；helper 固定在 `/dsh/p`。
+- 网关路径共享：Tailscale Serve/Funnel 只写一条指向网关的规则；helper 在 `/dsh/p`，所有实例在 `/dsh/v1`、`/dsh/v2` 下。
 - Android 多入口：`MachineConfig.endpoints`、扫码自动发现其他入口、当前入口切换和失败回退。
 - 网关认证：用户设置用户名和密码，插件只保存 scrypt 哈希；App 首次输入一次并加密保存。
 - 环境探测：平台、WSL、容器、Tailscale 安装与登录状态、tailnet 域名。
-- 端口分配与 Serve 对账：helper 和每个实例独立 HTTPS 端口；不覆盖外部规则；不使用 `tailscale serve reset`。
+- Serve/Funnel 对账：一条入口规则指向网关，Tailscale 端口可在设置中修改；不覆盖外部规则；不使用 `tailscale serve reset`。
 - 实例登记：实例标识、心跳、token URL 重写、会话指标。
 - helper：独立进程、健康监控、状态、token、事件流、永久链接 302。
 - 会话事件：完成、异常、实例上下线、helper 启动。
 - Settings 页面：环境、接入、实例、helper、自启、凭证、清理、二维码。
 - trusted-host：通过 `configEditor` 自动写入 profile；支持关闭和手动降级。
-- 旧手动模式仅作为迁移输入：`settings.manual` 会转换成一条 `external` 接入方式；新逻辑统一使用内置网关和 `/dsh/vN` 路径。
 - Tailscale 控制台提示：插件设置页新增配置卡片，给出控制台、DNS、Machines 和 Access controls 的直达链接，以及 MagicDNS、HTTPS 证书、DNS 名称和 ACL 的分步说明；安装文档同步补充。
 - Linux systemd 用户单元自启；其他平台给出手动说明。
 - Android App：加密存储、扫码配对、仪表盘、WebView 访问、设置、通知。
@@ -56,23 +55,23 @@
 - `instances/<id>.json`：每个 DSH 进程的心跳、端口、token URL、会话指标。
 - `serve.json`：本插件拥有的 Serve 映射。
 - `events.jsonl`：`session.completed`、`session.anomaly`、`session.waiting`、`instance.online|offline`、`helper.started`。
-- helper API v1：`/healthz`、`/v1/status`、`/v1/events`、`/v1/stream`、`/v1/instances/:id/token`、`/p/<secret>/[i/:id]`。
+- helper API v1：`/healthz`、`/v1/status`、`/v1/events`、`/v1/stream`、`/v1/instances/:id/token`、`/dsh/p/<secret>/[i/:id]`。
 - App 加密状态：machines、settings、cursors、instancePrefs、notifiedIds；token 不持久化。
 
 ## 验证状态
 
 | 项 | 状态 |
 | --- | --- |
-| 插件 `node --test` | 本次通过（54 项） |
+| 插件 `node --test` | 本次通过（49 项） |
 | 插件隔离 DSH 启动 | 既有记录，本次未复验（临时 `DSH_HOME`，端口 3901；客户端模块出现在 boot manifest；API 200） |
 | 从 GitHub 安装 | 本次通过（临时 profile，不带提交号，安装默认分支；bundle 出现在 `--dump-config`） |
-| 真实 Tailscale 探测 | 既有记录，本次未复验（Running、tailnet 域名可读；helper 443 / 实例 8443） |
-| 真实 Serve 写入 | 既有记录，本次未复验（helper 443、实例 8443，规则已生效） |
+| 真实 Tailscale 探测 | 既有记录，本次未复验（Running、tailnet 域名可读） |
+| 真实 Serve 写入 | 本次未复验（当前拓扑为一条规则指向网关 39770） |
 | 自动 trusted-host 写入 | 既有记录，本次未复验（可信 Host 返回 401、非法 Host 返回 403） |
 | 宿主 DSH 与容器 DSH 隔离 | 既有记录，本次未复验（只读检查；容器 PID 与端口未变化） |
-| App `./kotlin test` | 本次通过（46 项 JVM 单测） |
-| App `./kotlin build` | 本次通过（debug 与 release；仅有弃用 API 警告） |
-| App release 构建与签名 | 本次通过（0.2.6 / versionCode 17；CN=DSH Mobile，包名 `com.dshmobile.app`，专用 keystore） |
+| App `./kotlin test` | 本次通过（47 项 JVM 单测） |
+| App `./kotlin build` | 本次通过（release；仅有弃用 API 警告） |
+| App release 构建与签名 | 本次通过（0.2.7 / versionCode 18；CN=DSH Mobile，包名 `com.dshmobile.app`，专用 keystore） |
 | 真机 WebView 打开实例 | 既有记录（Honor Android 16 真机，WebView 158；0.1.7 页面正常渲染）；0.1.9 的加载层主题、设备刷新和 0.1.8 的弹层/双指缩放未在真机复验 |
 | 弹层与视口修正 | 未在真机复验；注入脚本已在桌面 Chromium 上通过样式表改写、菜单打开和锚点探针测试 |
 | 文档预览双指缩放 | 未在真机复验；注入脚本已在桌面 Chromium 上用模拟双指事件验证会派发 Ctrl + 滚轮 |
@@ -92,7 +91,7 @@
 ## 交付产物
 
 - 插件：`plugins/dsh-mobile-remote/`（submodule；可本地 link 安装，也可从 GitHub 固定提交安装）。
-- 签名 APK：`dist/DSHMobile-0.2.6-release.apk` 和 `.sha256`；keystore 在 `android/keystore/`（别名 `dshmobile`，已被 gitignore）。
+- 签名 APK：`dist/DSHMobile-0.2.7-release.apk` 和 `.sha256`；keystore 在 `android/keystore/`（别名 `dshmobile`，已被 gitignore）。
 - 脚本：`tools/sign-android.sh`、`tools/verify-plugin.sh`、`tools/test-profile.sh`。
 - 文档：根目录 `README.md`、`docs/`、本文件，以及插件子仓库的 `docs/DETAIL.md`。
 
@@ -108,7 +107,7 @@
 - 等待用户处理的通知依赖 DSH 当前的会话事件名和 `approval/asked` 行为；DSH 升级后需要复核 `ask_user_question`、`exit_plan_mode`、`approval/asked` 是否仍然存在。
 - App 内下载已覆盖 DSH 已有的 `blob:` 下载动作；文本预览工具栏没有新增可见下载按钮，图片/PDF/视频预览是否都有下载入口仍需真机确认。Android 8/9 的存储权限、MediaStore 落盘和大文件下载尚未真机复验。
 - Windows DSH Desktop 的插件安装、`tailscaleBin` 探测和 Electron helper 启动未在真实 Desktop 环境中验证；需要按文档在 Windows 上确认。
-- 永久链接依赖入口域名、helper basePath 和配对密钥；任一变化都需要重新扫码。
+- 永久链接依赖入口域名和配对密钥；任一变化都需要重新扫码。helper 路径固定为 `/dsh/p`，不会变化。
 - 内置网关是唯一入口；网关进程停止时所有入口不可用（有意的 fail-closed）。
 - 内置网关进程已通过单元测试和隔离 DSH 端到端检查（无凭据 401、带凭据 health 200、helper 200、DSH 401 等待 token）。真实 Tailscale/Cloudflare/frp 链路和 Android WebView Basic Auth 尚未验证。
 - Android 的 WebView Basic Auth 子资源认证尚未真机验证。

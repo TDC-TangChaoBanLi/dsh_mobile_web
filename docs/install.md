@@ -8,14 +8,14 @@
 
 ### 端口与路径
 
-| 端口 | 默认值 | 监听位置 | 手机能否直接访问 | 作用 |
+| 名称 | 默认值 | 监听位置 | 手机能否直接访问 | 作用 |
 | --- | --- | --- | --- | --- |
-| DSH 本地端口 | 3080 | 电脑回环地址 | 否 | DSH Web 实际监听的端口 |
-| helper 本地端口 | 39765 | 电脑回环地址 | 否 | helper 实际监听的端口；被占用时自动改用空闲端口 |
-| 内置网关端口 | 39770 | 电脑回环地址 | 否 | 统一认证和 `/dsh/vN` 路径转发 |
-| 公网入口端口 | 443 | Tailscale/Cloudflare/frp | 是 | 手机访问网关的入口 |
+| `p_dsh` | 3080 | 电脑回环地址 | 否 | DSH Web 实际监听的端口 |
+| `p_helper_http` | 39765 | 电脑回环地址 | 否 | helper 实际监听的端口；被占用时自动改用空闲端口 |
+| `p_gateway` | 39770 | 电脑回环地址 | 否 | 统一认证和 `/dsh/vN` 路径转发 |
+| `p_public` | 由入口决定 | Tailscale/Cloudflare/frp | 是 | 手机访问网关的入口 |
 
-DSH 和 helper 只在本机监听，手机不能直接访问。公网入口只把 `443` 指向内置网关，路径由网关处理；helper 固定在 `/dsh/v1/p`，DSH 实例在 `/dsh/v1`、`/dsh/v2`。
+DSH 和 helper 只在本机监听，手机不能直接访问。公网入口把 `u_gateway_local` 作为唯一的本地目标，路径由网关处理；helper 固定在 `/dsh/p`，DSH 实例在 `/dsh/v1`、`/dsh/v2`。完整名称见 [端口与地址名称](ports-and-urls.md)。
 
 ### 数据流
 
@@ -27,7 +27,7 @@ Tailscale Serve/Funnel 或 Cloudflare/frp/TryCloudflare
         │ 只指向一个本地端口
         ▼
 内置网关（Basic Auth）
-        ├─ /dsh/v1/p/*  ->  http://127.0.0.1:<helper 本地端口>
+        ├─ /dsh/p/*  ->  http://127.0.0.1:<helper 本地端口>
         └─ /dsh/v1/*    ->  http://127.0.0.1:<DSH 本地端口>
 ```
 
@@ -161,7 +161,9 @@ tailscale serve status
 
 ### WSL
 
-插件在 **DSH 所在的环境**里执行 `tailscale`。DSH 在 WSL，就要在 WSL 里安装 Tailscale；如果 Tailscale 只装在 Windows，需要使用后面的手动配置。
+插件在 **DSH 所在的环境**里执行 `tailscale`。有两种方式。
+
+方式 A（推荐）：在 WSL 里安装 Tailscale，插件可以自动探测和写 Serve/Funnel 规则。
 
 1. 在 **WSL 终端**执行与 Linux 相同的命令：
 
@@ -175,8 +177,15 @@ tailscale status
 2. 如果 `tailscale up` 提示 tailscaled 没有运行，先按提示启动 tailscaled；如果 WSL 没启用 systemd，启用后重试。
 3. 确认 `tailscale status` 显示 `Running` 或 `Connected`。
 4. 同一台电脑同时出现 Windows 和 WSL 两个 Tailscale 节点是正常的；手机访问的是 WSL 节点。
-5. 如果 Tailscale 只装在 Windows、WSL 里没有，插件会提示找不到 Tailscale。这时使用本文后面的“五、手动配置”：在 Windows PowerShell 为实例和 helper 各写一条 Serve 规则，目标一般是 `127.0.0.1`；如果 Windows 访问不到 WSL 的回环端口，改用 `wsl hostname -I` 得到的地址。手机访问 Windows 节点的 tailnet 主机名。
-6. 也可以把 DSH 放到 Windows 上运行，直接使用 Windows 桌面版方案。
+
+方式 B：Tailscale 只装在 Windows 宿主机。WSL 里没有 `tailscale` 命令，插件会提示找不到 Tailscale；这时不需要为实例和 helper 各写规则，只需要在 Windows 上写一条指向内置网关的规则：
+
+```powershell
+$ts = 'C:\Program Files\Tailscale\tailscale.exe'
+& $ts serve --bg --https=443 http://127.0.0.1:39770
+```
+
+如果使用 Funnel，把 `serve` 换成 `funnel --bg --yes`，端口只能是 443、8443 或 10000。先在 Windows PowerShell 执行 `curl.exe -i http://127.0.0.1:39770/__dsh_gateway/healthz`，返回 401 才说明 Windows 能访问 WSL 的网关；否则先启用 WSL 镜像网络或做本机转发。手机访问 Windows 节点的 tailnet 主机名。DSH 仍需要信任这个公网域名；插件默认会自动写入 `connection.trustedHosts`，页面提示 `trusted-host-missing` 时点“自动写入 trusted-host”。
 
 以上环境安装完成后，都继续第二步配置 Tailscale 控制台。
 
@@ -302,7 +311,7 @@ dsh plugin --profile web add "github:TDC-TangChaoBanLi/dsh_mobile_plugin"
 
 | 页面提示（关键字） | 处理 |
 | --- | --- |
-| 找不到 Tailscale / `tailscale-missing` | 在 DSH 所在系统安装并登录 Tailscale；WSL 必须装在 WSL 里 |
+| 找不到 Tailscale / `tailscale-missing` | 在 DSH 所在系统安装并登录 Tailscale；Tailscale 只在 Windows 时，在宿主机手动把 Serve/Funnel 指向内置网关 |
 | 没有操作员权限 / `tailscale-permission` | Linux/WSL 执行 `sudo tailscale set --operator=$USER`；Windows 可改用管理员 PowerShell 重试 |
 | 未启用 HTTPS 证书 / `tailscale-https-disabled` | 控制台 DNS 页面开启 MagicDNS 和 HTTPS Certificates |
 | 缺少 tailnet DNS 名称 / `tailnet-dns-missing` | 在控制台开启 MagicDNS，确认电脑上的 Tailscale 已登录 |
@@ -330,12 +339,13 @@ dsh plugin --profile web add "github:TDC-TangChaoBanLi/dsh_mobile_plugin"
 
 ```text
 https://<入口>/dsh/v1/        -> DSH 实例 1
-https://<入口>/dsh/v1/p/...   -> helper
+https://<入口>/dsh/p/...   -> helper
 https://<入口>/dsh/v2/        -> DSH 实例 2
 ```
 
 - Tailscale 内网：`tailscale serve --bg --https=443 http://127.0.0.1:39770`
-- Tailscale Funnel：`tailscale funnel --bg --yes --https=443 http://127.0.0.1:39770`
+- Tailscale Funnel：`tailscale funnel --bg --yes --https=8443 http://127.0.0.1:39770`；Funnel 只支持 443、8443、10000，插件占其中一个，另外两个可以留给其他服务
+- Tailscale Serve 和 Funnel 的端口都可以在“接入方式”卡片里修改并保存；Funnel 端口只能选 443、8443 或 10000
 - Cloudflare、TryCloudflare、frp：只需要一个域名/隧道指向 `http://127.0.0.1:39770`
 
 完整的网关配置、Cloudflare/frp 示例和安全说明见 [公网接入](public-access.md)。
@@ -353,7 +363,7 @@ https://<入口>/dsh/v2/        -> DSH 实例 2
 ### 在 DSH 设置里找二维码
 
 1. 电脑打开 DSH，进入 **Settings → DSH 移动端**。
-2. 找到“本机”卡片或实例卡片里的“永久入口”二维码。两个二维码都能配对，推荐使用“本机”卡片的机器级二维码。
+2. 找到“接入方式”卡片里的二维码；它用于 App 配对。实例卡片里的“永久入口”二维码用于固定打开某一个实例，也是配对链接，但当前 App 只会把它当作整台机器的入口。
 3. 没有二维码时，先点“重新检测”或“重建 Serve 映射”；仍没有就按上一节检查红色错误。
 
 ### 扫码配对

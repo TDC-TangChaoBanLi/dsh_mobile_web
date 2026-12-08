@@ -1,6 +1,6 @@
 # 单端口公网接入与内置网关
 
-本文说明 DSH Mobile 如何用插件内置的 Node 网关，把 helper 和多个 DSH 实例发布到公网。默认的 Tailscale Serve 也会经过这个网关。
+本文说明 DSH Mobile 如何用插件内置的 Node 网关，把 helper 和多个 DSH 实例发布到公网。默认的 Tailscale Serve 也会经过这个网关。端口和地址的固定名称见 [端口与地址名称](ports-and-urls.md)。
 
 ## 结构
 
@@ -9,17 +9,16 @@
   │ HTTPS
   ▼
 任选一种入口：Tailscale Serve/Funnel、Cloudflare Tunnel、TryCloudflare、frp
-  │ 都只指向 127.0.0.1:39770
+  │ 都只指向 u_gateway_local
   ▼
 插件内置网关（Basic Auth）
-  ├─ /dsh/v1/p/*  -> helper 127.0.0.1:39765
-  ├─ /dsh/v1/*    -> DSH 实例 1 127.0.0.1:3080
-  └─ /dsh/v2/*    -> DSH 实例 2 127.0.0.1:3081
+  ├─ path_helper      -> helper
+  ├─ /dsh/v1/*        -> DSH 实例 1
+  └─ /dsh/v2/*        -> DSH 实例 2
 ```
 
 - 网关由插件作为独立 Node 进程启动和守护，不需要 Caddy、nginx 或其他反向代理。
-- `v1` 是第一个实例，`v2`、`v3` 依次分配。
-- helper 固定在 `/dsh/v1/p`。
+- `path_helper` 固定为 `/dsh/p`；`path_instance` 为 `/dsh/v1`、`/dsh/v2`。
 - DSH 和 helper 只监听回环地址；公网只能经过网关。
 - 网关未运行或未设置密码时，所有公网入口默认不可用。
 
@@ -28,47 +27,101 @@
 | 公网路径 | 目标 |
 | --- | --- |
 | `https://<入口>/dsh/v1/` | DSH 实例 1 |
-| `https://<入口>/dsh/v1/p/<secret>/` | helper 永久入口 |
-| `https://<入口>/dsh/v1/p/v1/status` | helper 状态 |
-| `https://<入口>/dsh/v1/p/v1/events` | helper 事件 |
-| `https://<入口>/dsh/v1/p/v1/stream` | helper SSE |
-| `https://<入口>/dsh/v1/p/v1/instances/<id>/token` | helper token |
+| `https://<入口>/dsh/p/<secret>/` | helper 永久入口 |
+| `https://<入口>/dsh/p/v1/status` | helper 状态 |
+| `https://<入口>/dsh/p/v1/events` | helper 事件 |
+| `https://<入口>/dsh/p/v1/stream` | helper SSE |
+| `https://<入口>/dsh/p/v1/instances/<id>/token` | helper token |
 | `https://<入口>/dsh/v2/` | DSH 实例 2 |
 
 ## 设置网关
 
 1. 打开 DSH 的 **Settings → DSH 移动端**。
 2. 在“内置网关”卡片填写：
-   - 监听地址：默认 `127.0.0.1:39770`；
+   - 监听地址：默认 `127.0.0.1:39770`，即 `u_gateway_local`；
    - 用户名：默认 `dsh`；
    - 密码：自己设置，建议至少 16 个字符或使用密码管理器生成。
 3. 点“保存”。插件会：
    - 用 scrypt 生成密码哈希，只保存哈希；
    - 写 `~/.dsh-mobile-remote/gateway.json`；
    - 启动或重启内置网关进程；
-   - 探测 `http://127.0.0.1:39770/__dsh_gateway/healthz`，必须返回 `401` 才认为认证生效。
+   - 探测 `u_gateway_health`，必须返回 `401` 才认为认证生效。
 4. 网关进程由插件监督，日志在 `~/.dsh-mobile-remote/gateway.log`。DSH 重启后会自动复用。
 
 网关密码只在每台手机第一次添加设备时输入一次；App 会加密保存，不需要每次从电脑复制。
 
-## 各入口怎么指向网关
+## 网关地址和端口对公网接入的影响
 
-### Tailscale Serve / Funnel
+内置网关的监听地址 `settings.gateway.listen` 只允许回环地址，默认是 `127.0.0.1:39770`，也就是 `u_gateway_local`。它是所有外部隧道的唯一本地目标，公开地址 `u_public` 则由外部隧道决定。
+
+- 修改 `p_gateway` 后，`u_gateway_local` 随之变化；Tailscale 由插件自动改写目标，Cloudflare、frp、TryCloudflare 和手动 Serve 必须自己同步修改本地目标。
+- 如果外部隧道仍指向旧端口，会出现 502，或者请求被送到 helper 后返回 `unknown path`。
+- 公网地址和二维码是否变化取决于 `u_public`；只改网关本地端口时，公网地址通常不变，但外部隧道必须同步。
+- 网关端口被其他程序占用时，插件不会自动换端口：网关进程启动失败，公网入口被禁用，页面显示 `gateway-spawn-failed` 或 `gateway-not-running`。需要释放端口，或修改网关监听地址并同步所有外部隧道。
+
+## Tailscale Serve 与 Funnel
+
+插件把 Tailscale 接入方式分成两条：
+
+| 接入方式 | 默认公网端口 | 端口限制 | 说明 |
+| --- | --- | --- | --- |
+| Tailscale Serve | `443`（`p_ts_serve`） | 任意可用 HTTPS 端口 | 只允许 tailnet 内访问 |
+| Tailscale Funnel | `8443`（`p_ts_funnel`） | 只能是 `443`、`8443`、`10000` | 可公开到互联网 |
+
+两条接入方式都在插件页面“接入方式”卡片里。端口可以直接在对应接入方式下修改并保存；插件会把旧端口的规则删除，再写入新端口。Funnel 保存非 `443`、`8443`、`10000` 的端口会直接报错。
+
+Funnel 默认选 `8443`，原因是 Serve 默认占 `443`，把 Funnel 放在 `8443` 可以避免同一端口冲突。Tailscale Funnel 只开放三个端口，本插件需要占用其中一个，因此只剩两个可以给本机其他服务使用；其他服务不能和插件共用同一个端口的根路径。
+
+插件只负责写 Serve/Funnel 规则，不会代替你在 Tailscale 控制台开启 Funnel、MagicDNS 或 HTTPS 证书。Funnel 需要控制台允许，证书未签发时页面会显示错误。
+
+### 手动命令
+
+如果 Tailscale 不在 DSH 所在环境，插件无法自动写规则，可以手动执行：
 
 ```bash
-# 只启用一种
-tailscale funnel --bg --yes --https=443 http://127.0.0.1:39770
-# 或
+# Tailscale 内网，默认 443
 tailscale serve --bg --https=443 http://127.0.0.1:39770
 
-# 两者同时启用
-tailscale funnel --bg --yes --https=443 http://127.0.0.1:39770
-tailscale serve --bg --https=8443 http://127.0.0.1:39770
+# Tailscale Funnel，默认 8443；也可以换成 443 或 10000
+tailscale funnel --bg --yes --https=8443 http://127.0.0.1:39770
 ```
 
-Funnel 只需要一个 443 端口；helper 和实例各占一个 Funnel 端口的问题不再存在。
+两条命令的目标都必须是 `u_gateway_local`，不能指向 helper 39765 或 DSH 3080。
 
-### Cloudflare 命名隧道
+### WSL + Windows Tailscale
+
+DSH 在 WSL、Tailscale 装在 Windows 时，不需要再为 helper 和实例各写一条规则，只需要在 Windows 上写一条指向内置网关的规则：
+
+```powershell
+$ts = 'C:\Program Files\Tailscale\tailscale.exe'
+& $ts serve --bg --https=443 http://127.0.0.1:39770
+```
+
+如果使用 Funnel：
+
+```powershell
+& $ts funnel --bg --yes --https=8443 http://127.0.0.1:39770
+```
+
+先在 Windows PowerShell 验证 Windows 能访问 WSL 的网关：
+
+```powershell
+curl.exe -i http://127.0.0.1:39770/__dsh_gateway/healthz
+```
+
+返回 `401` 才说明通了。若不通，先启用 WSL 镜像网络或做本机转发；不要直接把 Tailscale 目标改成 WSL 的网卡地址，因为内置网关按设计只监听 WSL 的 `127.0.0.1`。
+
+Tailscale Serve 会保留公网 `Host`，所以 DSH 仍然需要信任这个域名。插件默认会在启动时把主入口域名写入当前 profile 的 `connection.trustedHosts`，通常不需要手动加 `--trusted-host`；页面提示 `trusted-host-missing` 时，点“自动写入 trusted-host”或按提示重启 DSH。
+
+## Cloudflare 命名隧道
+
+插件里的字段：
+
+| 字段 | 作用 | URL 或名称从哪里来 |
+| --- | --- | --- |
+| 类型 | 选择 Cloudflare Tunnel | 决定生成哪段配置示例 |
+| 名称 | 只用于插件页面显示 | 可以任意填写，不需要和 Cloudflare 隧道名一致 |
+| 公网地址 | `u_public`，用于生成永久链接和二维码 | 来自 `ingress` 的 `hostname`，前面加 `https://` |
 
 ```yaml
 tunnel: <tunnel-id>
@@ -80,17 +133,21 @@ ingress:
   - service: http_status:404
 ```
 
-一个域名、一个规则即可。
+一个域名、一个规则即可。插件的“名称”不是 Cloudflare 的隧道名称；插件不读取也不修改 cloudflared 配置。
 
-### TryCloudflare
+## TryCloudflare
 
 ```bash
 cloudflared tunnel --url http://127.0.0.1:39770
 ```
 
-一个随机域名同时访问 helper 和 DSH。注意官方不支持 SSE，实时通知会退化为 15 分钟轮询。
+- 插件里的“名称”只用于显示。
+- 公网地址填 `cloudflared` 启动后打印出来的随机 HTTPS 地址，例如 `https://xxxx.trycloudflare.com`。
+- 该地址每次启动可能变化，变化后要回插件更新“公网地址”。
+- 插件不设置 TryCloudflare 的端口；公网端口由它自己分配，通常是 443。
+- 官方不支持 SSE，实时通知会退化为 15 分钟轮询。
 
-### frp + 国内 VPS
+## frp + 国内 VPS
 
 ```toml
 [[proxies]]
@@ -106,32 +163,37 @@ keyPath = "<证书 privkey.pem>"
 # 不要写 hostHeaderRewrite = "127.0.0.1"
 ```
 
-一个域名、一个代理，路径和认证都由内置网关处理。
+- 插件里的“名称”只用于显示，和 frpc 的 `name` 无关。
+- 公网地址填 `customDomains` 对应的 HTTPS 地址，例如 `https://dsh.example.com`。
+- `localAddr` 必须是 `u_gateway_local`。
+- 插件不设置 frps/frpc 的公网端口；frp 的远程端口和证书由 frp 配置决定。
+
+## 外部入口的端口
+
+Cloudflare、TryCloudflare、frp 都没有“插件内的隧道端口”配置项。插件只保存公网地址 `u_public`，本地目标固定为 `u_gateway_local`。公网端口由外部隧道决定：
+
+- Cloudflare 命名隧道通常使用 443，也可以按 Cloudflare 配置使用其他 HTTPS 端口；
+- TryCloudflare 使用它分配的随机地址，通常 443；
+- frp 由 `customDomains` 和 frps 配置决定，通常 443。
+
+如果修改了内置网关的 `p_gateway`，必须同步修改这些外部隧道的本地目标；Tailscale 由插件自动更新。
 
 ## 手机 App
 
 1. 在插件页面设置网关用户名和密码。
-2. 扫描任意一个入口的永久入口二维码。
+2. 扫描任意一个可达的“接入方式”二维码。
 3. App 第一次连接时会弹出“网关登录”；输入一次密码。
 4. App 把密码保存在 Android Keystore，之后自动认证，不再要求复制。
 5. 扫码的入口可达时，App 会从 `/v1/status` 自动登记其他已启用入口。
 6. 在机器管理页的“连接入口”里切换；当前入口失败时会自动尝试其他入口。
 
-只有以下情况需要重新输入或重新扫码：
-
-- 在插件里重置了网关密码；
-- 换手机或清除了 App 数据；
-- 轮换了配对密钥；
-- TryCloudflare 等随机地址变化。
-
 ## 安全边界
 
-- 永久入口 `/dsh/v1/p/<secret>/` 是 bearer 凭据；网关密码是独立的一层。
+- 永久入口 `/dsh/p/<secret>/` 是 bearer 凭据；网关密码是独立的一层。
 - 即使链接泄露，没有网关密码也进不了 DSH；即使密码泄露，没有永久链接或 DSH token 也进不了具体实例。
-- 网关密码只在首次添加设备时输入一次，App 加密保存；不需要每次从电脑复制。
 - 网关只监听回环地址；DSH 和 helper 也只监听回环地址。
-- 网关不记录访问日志，避免 `/p/<secret>/` 和 `?token=` 进入日志。
-- 无凭据访问 `/__dsh_gateway/healthz` 必须是 401；返回 200 表示认证漏配，插件会禁用入口。
+- 网关不记录访问日志，避免 `/dsh/p/<secret>/` 和 `?token=` 进入日志。
+- 无凭据访问 `u_gateway_health` 必须是 401；返回 200 表示认证漏配，插件会禁用入口。
 - 终端权限很大；建议 DSH 使用受限用户/容器，并尽量不把终端暴露给不信任的人。
 
 ## 排障
@@ -145,4 +207,4 @@ keyPath = "<证书 privkey.pem>"
 | App 首次连接 401 | 输入插件里设置的网关密码 |
 | App 子资源一直 401 | 确认 WebView 的 Basic Auth 回调生效；必要时用系统浏览器验证 |
 | SSE 不通 | TryCloudflare 不支持 SSE；命名隧道/frp 需真机验收 |
-| 旧二维码失效 | 路径已改为 `/dsh/v1/p`，重新扫码 |
+| 出现 helper 的 `unknown path` | 入口指向了 helper 39765 而不是网关 39770；改回 `u_gateway_local` |

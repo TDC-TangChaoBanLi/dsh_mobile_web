@@ -45,7 +45,7 @@ sudo tailscale set --operator=$USER
 
 Windows 不需要 `tailscale set --operator`，这个命令是 Linux 上用于开放本地 socket 权限的。
 
-**先按普通用户运行。** Windows 上 `tailscale serve` 能否由普通用户写入，取决于 Tailscale 版本和安装方式。Tailscale 1.104.7 的普通 PowerShell 可以执行 `tailscale serve --bg` 和 `serve off`；旧版本或特殊安装方式可能要求管理员。插件页面报 `tailscale-permission` 时再改用管理员方式。
+**先按普通用户运行。** Windows 上 `tailscale serve` 能否由普通用户写入取决于安装方式。Tailscale 1.104.7 的普通 PowerShell 可以执行 `tailscale serve --bg` 和 `serve off`；插件页面报 `tailscale-permission` 时再改用管理员方式。
 
 #### DSH Desktop
 
@@ -57,14 +57,13 @@ Windows 不需要 `tailscale set --operator`，这个命令是 Linux 上用于�
    - 以管理员身份打开 PowerShell，手动执行下面的 Serve 命令；
    - 再以普通用户启动 DSH Desktop，插件会检测并复用目标匹配的规则。
 
-手动 Serve 命令需要替换成插件页面显示的端口：
+手动 Serve 命令只需要一条，目标是内置网关。端口用插件“接入方式”里显示的 Tailscale 端口：
 
 ```powershell
-& "C:\Program Files\Tailscale\tailscale.exe" serve --bg --https=8443 http://127.0.0.1:<DSH 端口>
-& "C:\Program Files\Tailscale\tailscale.exe" serve --bg --https=443 http://127.0.0.1:<helper 回环端口>
+& "C:\Program Files\Tailscale\tailscale.exe" serve --bg --https=443 http://127.0.0.1:39770
 ```
 
-如果 443 已被占用，使用插件页面显示的 helper HTTPS 端口。插件只删除自己记录的规则，不会覆盖外部规则。
+如果使用 Funnel，把 `serve` 换成 `funnel --bg --yes`，端口只能是 443、8443 或 10000。插件只删除自己记录的规则，不会覆盖外部规则。
 
 #### DSH Web
 
@@ -133,15 +132,22 @@ tailscale status
 
 #### 方案 B：WSL 里没有 Tailscale
 
-当前插件只通过本机内置网关发布，不再要求手写两条 Serve 规则。如果 WSL 里不能安装 Tailscale，可以把内置网关 和 Tailscale 放在 Windows，DSH 在 WSL 里监听 Windows 能访问的地址；或者直接在 WSL 里安装 Tailscale。
+插件和内置网关仍然在 WSL 里运行，Tailscale 只在 Windows。插件在 WSL 里看不到 Windows 的 Tailscale，因此不会自动写规则；但不需要为 helper 和 DSH 各写一条，只需要在 Windows 上写一条指向 WSL 网关的规则。
 
-Windows 上的网关固定为 `http://127.0.0.1:39770`，Tailscale 只写一条规则：
+先在 Windows PowerShell 验证 Windows 能访问 WSL 的 `u_gateway_local`：
 
 ```powershell
-& "C:\Program Files\Tailscale\tailscale.exe" serve --bg --https=443 http://127.0.0.1:39770
+curl.exe -i http://127.0.0.1:39770/__dsh_gateway/healthz
 ```
 
-如果网关在 Windows、DSH 在 WSL，插件写进 `gateway.json` 的实例端口要改成 Windows 能访问的 WSL 地址；DSH 的 `--trusted-host` 和插件入口仍按公网 Host 配置。
+返回 401 才说明通了；不通时先启用 WSL 镜像网络或做本机转发，不要直接写 WSL 网卡地址，因为网关只监听 WSL 的 `127.0.0.1`。
+
+```powershell
+$ts = 'C:\Program Files\Tailscale\tailscale.exe'
+& $ts serve --bg --https=443 http://127.0.0.1:39770
+```
+
+使用 Funnel 时把 `serve` 换成 `funnel --bg --yes`，端口只能是 443、8443 或 10000。插件里的接入方式填 Windows 节点的公网地址；不需要把网关放到 Windows。
 
 #### 另一种方式：容器内单独运行 Tailscale
 
@@ -257,9 +263,8 @@ dsh plugin --profile web remove dsh-mobile-remote
 | `settings.autoStartHelper` | `true` | DSH 启动时自动拉起 helper，并在 helper 失联时重启 |
 | `settings.heartbeatMs` | `10000` | 实例心跳间隔，单位毫秒，最小 2000；决定 token URL 刷新速度 |
 | `settings.gateway` | 见下表 |内置网关监听地址、网关进程、Basic Auth 用户名和哈希 |
-| `settings.routes` | Tailscale Serve 启用 | 接入方式列表；外部方式填写 `publicOrigin` |
+| `settings.routes` | Tailscale Serve 启用 | 接入方式列表；Tailscale 方式可改 `httpsPort`，外部方式填写 `publicOrigin` |
 | `settings.instancePaths` | 自动分配 | 实例的 `/dsh/vN` 路径 |
-| `settings.helperBasePath` | `/dsh/v1/p` | helper 的公开基础路径 |
 | `ports.helperHttp` | `39765` | helper 回环 HTTP 端口；优先复用上次端口，被占用时由 helper 自动改用系统分配的空闲端口，并把实际端口写回 |
 
 `settings.gateway` 常用字段：
