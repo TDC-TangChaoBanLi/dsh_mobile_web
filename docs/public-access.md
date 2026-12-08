@@ -74,6 +74,27 @@ Funnel 默认选 `8443`，原因是 Serve 默认占 `443`，把 Funnel 放在 `8
 
 插件只负责写 Serve/Funnel 规则，不会代替你在 Tailscale 控制台开启 Funnel、MagicDNS 或 HTTPS 证书。Funnel 需要控制台允许，证书未签发时页面会显示错误。
 
+### 在插件里登记 Windows Tailscale 入口
+
+Tailscale 在 Windows 宿主机、DSH 在 WSL 时，插件看不到 Windows 的 Tailscale，因此不要用插件里的 Tailscale Serve/Funnel 接入方式；改用“接入方式 → 类型 Manual”。
+
+需要填写的信息只有两项：
+
+| 字段 | 填什么 |
+| --- | --- |
+| 名称 | 任意显示名，例如 `Windows Tailscale` |
+| 公网地址 | Windows Tailscale Serve/Funnel 实际使用的完整 HTTPS 地址，例如 `https://tdc.tail8df64c.ts.net:39761` |
+
+公网地址必须和 Windows 上的规则一致：
+
+- 用 Serve 的 39761：填 `https://<Windows 节点域名>:39761`；
+- 用 Serve 的 443：填 `https://<Windows 节点域名>`；
+- 用 Funnel 的 8443：填 `https://<Windows 节点域名>:8443`。
+
+保存后，插件用这个地址生成永久入口和二维码。已添加的 Manual 入口可以在接入方式卡片里点“编辑”修改名称和公网地址，不需要删除重建。修改地址后要重新扫码。
+
+Windows 上的规则仍然只有一条，本地目标必须是 `u_gateway_local`；不需要为 helper 和 DSH 各配一个端口。
+
 ### 手动命令
 
 如果 Tailscale 不在 DSH 所在环境，插件无法自动写规则，可以手动执行：

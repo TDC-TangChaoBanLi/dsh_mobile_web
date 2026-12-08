@@ -187,6 +187,8 @@ $ts = 'C:\Program Files\Tailscale\tailscale.exe'
 
 如果使用 Funnel，把 `serve` 换成 `funnel --bg --yes`，端口只能是 443、8443 或 10000。先在 Windows PowerShell 执行 `curl.exe -i http://127.0.0.1:39770/__dsh_gateway/healthz`，返回 401 才说明 Windows 能访问 WSL 的网关；否则先启用 WSL 镜像网络或做本机转发。手机访问 Windows 节点的 tailnet 主机名。DSH 仍需要信任这个公网域名；插件默认会自动写入 `connection.trustedHosts`，页面提示 `trusted-host-missing` 时点“自动写入 trusted-host”。
 
+然后在插件“接入方式”里添加一条 Manual 入口：名称任意，公网地址填 Windows Serve/Funnel 的完整 HTTPS 地址，例如 `https://<Windows 节点域名>:39761`。已添加的 Manual 入口可以直接点“编辑”修改；不需要配置 helper 或实例的单独端口。
+
 以上环境安装完成后，都继续第二步配置 Tailscale 控制台。
 
 ## 二、配置 Tailscale 控制台
