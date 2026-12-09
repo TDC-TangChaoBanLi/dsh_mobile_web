@@ -162,7 +162,7 @@ sdk.dir=~/project/android-sdk
 - **Windows 的 `tailscale serve` 权限因版本和安装方式而异**。在 Tailscale 1.104.7 上，普通 PowerShell 可以写入和删除 Serve 规则；不要把“必须管理员”写死。文档应让用户先按普通用户尝试，失败后再用管理员 PowerShell 或手动规则。
 - **WSL + Windows Tailscale**：如果 Tailscale 只在 Windows，插件在 WSL 里看不到它，但只需要在 Windows 写一条指向 `http://127.0.0.1:39770` 的 Serve/Funnel 规则，不要为 helper 和 DSH 各写一条。先用 Windows 的 `curl.exe http://127.0.0.1:39770/__dsh_gateway/healthz` 确认能访问 WSL 网关。
 - **DSH 页面的系统返回映射**：DSH Web DOM 用 `[data-sidebar-right-expand="true"]` 打开右侧边栏，`[data-sidebar-right-toggle="true"]` 收起右侧边栏，`[data-shortcut-modal="sidebar"]` 是左侧导航（打开时 `rect.left >= 0`），`[data-sidebar-toggle="true"]` 关闭左侧导航。App 的返回顺序是右栏 → 聊天、左栏 → 聊天、聊天 → `moveTaskToBack(true)` 保留 WebView；左侧栏关闭按钮在动画期间可能尚未可见，需要短暂重试。
-- **DSH Desktop 运行在 Electron 下**。插件拉起 helper 时设置 `ELECTRON_RUN_AS_NODE=1`，让 Desktop 的可执行文件以 Node 方式运行 helper；普通 Node 会忽略该变量。若 Electron fuses 禁止该模式，helper 会启动失败，页面和 `helper.log` 会显示原因。
+- **DSH Desktop 运行在 Electron 下**。插件拉起网关（内置 helper）时设置 `ELECTRON_RUN_AS_NODE=1`，让 Desktop 的可执行文件以 Node 方式运行网关；普通 Node 会忽略该变量。若 Electron fuses 禁止该模式，网关会启动失败，页面和 `gateway.log` 会显示原因。
 - **Android 构建的 JDK 下载可能很慢**。Kotlin Toolchain 默认会下载 Temurin JDK 25；网络受限时可以临时把 `androidApp/module.yaml` 的 `settings.jvm.jdk.selectionMode` 设为 `javaHome`，并 `export JAVA_HOME` 指向本机 JDK 25，验证后还原，不要把环境特定的设置提交。
 - **Android SDK 许可**。工具链使用的 SDK 目录下必须有 `licenses/android-sdk-license`，否则会报“Some licenses have not been accepted”。这是本机 SDK 状态，不是仓库问题。
 - **不要保留死代码**。弃用的函数和模块直接删除。

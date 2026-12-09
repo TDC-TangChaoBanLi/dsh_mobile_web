@@ -6,7 +6,7 @@ DSH Mobile 把一台机器上的 DSH 实例发布给手机浏览器和 Android A
 
 边界：
 
-- DSH 和 helper 只监听回环地址；公网只能经过内置网关。
+- DSH 和网关只监听回环地址；helper 内置于网关，不再单独监听端口；公网只能经过内置网关。
 - 网关默认要求 Basic Auth；密码由用户设置，App 首次输入一次后加密保存。
 - 网关未运行、未设置密码或无凭据访问仍返回 200 时，公共入口默认禁用。
 - 不修改 DSH 核心；插件通过 DSH 的 Web 服务器路由、连接服务和配置编辑器扩展。
@@ -17,8 +17,8 @@ DSH Mobile 把一台机器上的 DSH 实例发布给手机浏览器和 Android A
 | 组件 | 位置 | 职责 |
 | --- | --- | --- |
 | DSH | 每台机器 | 提供 Web 界面，默认只监听回环地址 |
-| 插件 | 每台机器的 DSH 进程内 | 分配实例路径、生成 gateway.json、写 Tailscale 规则、登记实例、维护 helper、采集事件 |
-| helper | 每台机器上的独立 Node 进程 | 脱离 DSH 存活；提供状态、token、事件流和永久入口重定向 |
+| 插件 | 每台机器的 DSH 进程内 | 分配实例路径、生成 gateway.json、写 Tailscale 规则、登记/固定实例、采集事件 |
+| 网关 + 内置 helper | 每台机器上的独立 Node 进程 | 脱离 DSH 存活；执行 Basic Auth、路径转发，并提供状态、token、事件流和永久入口重定向 |
 |内置网关 | 每台机器 | 唯一对外入口；Basic Auth、`/dsh/vN` 路径、WebSocket/SSE 转发 |
 | Tailscale / 隧道 | 每台机器和手机 | 提供公网或 tailnet 的传输层 |
 | App / 手机浏览器 | 手机 | 读取 helper 状态、打开 DSH Web UI；App 额外提供仪表盘、多入口切换与通知 |
@@ -32,7 +32,6 @@ flowchart LR
     subgraph Host["每台机器"]
         G["内置网关<br/>127.0.0.1:39770"]
         D["DSH 实例<br/>仅监听回环地址"]
-        H["helper<br/>仅监听回环地址"]
         P["DSH 插件"]
         T["Tailscale / 公网隧道"]
         P --> G
@@ -50,7 +49,6 @@ flowchart LR
 | 名称 | 默认值 | 监听位置 | 手机能否直接访问 |
 | --- | --- | --- | --- |
 | `p_dsh` | 3080 | 电脑回环地址 | 否 |
-| `p_helper_http` | 39765 | 电脑回环地址 | 否 |
 | `p_gateway` | 39770 | 电脑回环地址 | 否 |
 | `p_public` | 由入口决定 | Tailscale/Cloudflare/frp | 是 |
 
@@ -129,14 +127,12 @@ id = H(profile ‖ 0x00 ‖ realpath(cwd))[0, 12]
 
 ```text
 config.json         机器 id、配对密钥、名称、实例名称、网关、接入方式、实例路径、心跳设置
-gateway.json         内置网关读取的配置（Basic Auth、helper/实例端口）
+gateway.json         内置网关读取的配置（Basic Auth、固定实例路径）
 gateway.pid          内置网关进程号、端口和启动时间
 gateway.log          内置网关日志
 instances/<id>.json 每个 DSH 进程的心跳、端口、路径、token URL、各入口地址、会话指标
 serve.json          本插件拥有的 Tailscale 网关规则
 events.jsonl        会话完成/异常/等待用户、实例上下线、helper 启动等事件
-helper.json         helper 进程号、回环端口、版本、启动时间
-helper.log          helper 日志
 autostart.json      自启记录
 locks/              跨进程文件锁
 ```
@@ -151,7 +147,8 @@ locks/              跨进程文件锁
 - `session.anomaly`：会话异常结束。
 - `session.waiting`：会话暂停等待用户处理，`reason` 为 `question`（回答问题）、`plan`（审阅计划）或 `approval`（授权确认）。
 - `instance.online` / `instance.offline`：实例上下线。
-- `helper.started`：helper 启动。
+- `gateway.started`：网关（含 helper）启动；
+- `instance.removed`：未固定实例停止后被清理。
 
 通知开启且 App 在前台或后台服务运行时，App 进程内为每台机器保持一条 SSE 订阅（代码中的 `EventStream`），前台界面和后台服务共用这一份订阅。事件按 id 去重，事件游标持久化，重连时从游标之后补发，避免重复通知和漏通知。
 
@@ -175,7 +172,7 @@ WorkManager 每 15 分钟轮询一次 `/v1/events`，作为前台服务无法运
 - 当前用户不是 Tailscale 操作员，无法写入 Serve 规则。
 - Tailscale HTTPS 未启用或证书未签发。
 - 容器或 WSL 中无法操作宿主机的 Tailscale；此时需要用户在宿主机手动把 Serve/Funnel 指向 `u_gateway_local`。
-- helper 未运行，或端口被占用。
+- 网关未运行，或端口被占用。
 - DSH 版本不满足插件的 `engines.dsh` 范围。
 
 页面会显示具体原因和可执行的下一步。网关未就绪时，插件会移除自己写入的 Tailscale 网关规则，所有公共入口默认不可用；不会绕过网关直连 DSH。

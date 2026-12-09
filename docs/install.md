@@ -11,7 +11,6 @@
 | 名称 | 默认值 | 监听位置 | 手机能否直接访问 | 作用 |
 | --- | --- | --- | --- | --- |
 | `p_dsh` | 3080 | 电脑回环地址 | 否 | DSH Web 实际监听的端口 |
-| `p_helper_http` | 39765 | 电脑回环地址 | 否 | helper 实际监听的端口；被占用时自动改用空闲端口 |
 | `p_gateway` | 39770 | 电脑回环地址 | 否 | 统一认证和 `/dsh/vN` 路径转发 |
 | `p_public` | 由入口决定 | Tailscale/Cloudflare/frp | 是 | 手机访问网关的入口 |
 
@@ -321,11 +320,11 @@ dsh plugin --profile web add "github:TDC-TangChaoBanLi/dsh_mobile_plugin"
 | 网关端口被占用或被系统保留 / `gateway-port-in-use` | 在“内置网关”卡片换一个空闲端口，例如 `127.0.0.1:41000`，保存后点“重新检测” |
 | 网关没有权限监听 / `gateway-port-permission` | 换端口；Windows 上避开 WSL 和 Hyper-V 保留的端口段 |
 | 网关启动失败 / `gateway-process-exited` | 看“内置网关”卡片里的最近日志；日志为空时优先检查 Electron 的 Node 模式或改用 `dsh web` |
-| helper 未运行或无响应 | 点“重启 helper”；仍失败时查看状态目录下的 `helper.log` |
+| 网关未运行或无响应 | 点“重启网关”；仍失败时查看状态目录下的 `gateway.log` |
 | 机器离线 | 在电脑上启动 Tailscale，确认 `tailscale status` 显示 Running，或托盘显示 Connected |
 
 4. 处理完后点“重新检测”；入口或端口异常时再点“重建 Serve 映射”。
-5. 仍有错误时，把页面上的错误文字和 `helper.log` 保留下来，查看 [排障](troubleshooting.md)。
+5. 仍有错误时，把页面上的错误文字和 `gateway.log` 保留下来，查看 [排障](troubleshooting.md)。
 
 ### 电脑浏览器打不开 tailnet 地址
 

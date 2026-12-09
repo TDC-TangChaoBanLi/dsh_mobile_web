@@ -107,7 +107,7 @@ Tailscale 装在其它目录（例如 `D:\Softwares\Tailscale\tailscale.exe`）�
 
 DSH Desktop 运行在 Electron 下。插件拉起 helper 时会设置 `ELECTRON_RUN_AS_NODE=1`，让 Desktop 的可执行文件以 Node 方式运行 helper。普通 `dsh web` 会忽略这个变量，行为不变。
 
-如果 helper 卡片显示启动失败，先看 `helper.log` 和页面上的错误；Electron 的 fuses 被裁剪得较严格时，可能需要在同一环境里用 Node 手动启动 helper，或改用 `dsh web` 运行 DSH。
+如果网关卡片显示启动失败，先看 `gateway.log` 和页面上的错误；Electron 的 fuses 被裁剪得较严格时，可能需要在同一环境里用 Node 手动启动网关，或改用 `dsh web` 运行 DSH。
 
 ### WSL
 
@@ -265,7 +265,6 @@ dsh plugin --profile web remove dsh-mobile-remote
 | `settings.gateway` | 见下表 |内置网关监听地址、网关进程、Basic Auth 用户名和哈希 |
 | `settings.routes` | Tailscale Serve 启用 | 接入方式列表；Tailscale 方式可改 `httpsPort`，外部方式填写 `publicOrigin` |
 | `settings.instancePaths` | 自动分配 | 实例的 `/dsh/vN` 路径 |
-| `ports.helperHttp` | `39765` | helper 回环 HTTP 端口；优先复用上次端口，被占用时由 helper 自动改用系统分配的空闲端口，并把实际端口写回 |
 
 `settings.gateway` 常用字段：
 

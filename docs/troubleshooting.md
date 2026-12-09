@@ -13,7 +13,7 @@ https://<入口>/dsh/p/...   -> helper
 - **无凭据也能打开**：说明 Basic Auth 漏配。插件应显示 `gateway-auth-bypass` 并禁用入口；检查 gateway.json 是否被手动改过。网关探针使用 `/__dsh_gateway/healthz`，不会和 DSH 自身的 401 混淆。
 - **502/504**：内置网关在运行，但 DSH/helper 端口不对或进程未启动。检查 `gateway.json` 里的 `targets` 端口和实例实际端口。
 - **连接被拒绝**：内置网关没运行。启动网关进程，或在插件里检查 `gateway.json` 路径。
-- **helper 返回 `unknown path`**：请求到了 helper 39765，而不是网关 39770。检查 Tailscale/Cloudflare/frp 的本地目标是否指向 `u_gateway_local`；不要为 helper 和 DSH 各写一条规则。
+- **helper 返回 `unknown path`**：请求没有经过网关。检查 Tailscale/Cloudflare/frp 的本地目标是否指向 `u_gateway_local`（默认 39770）；不要为 helper 和 DSH 各写一条规则。
 - **App 子资源一直 401**：WebView 的 Basic Auth 回调没有生效。先用系统浏览器验证，再把 App 版本和页面地址发回来。
 
 
@@ -369,9 +369,9 @@ curl -H "Authorization: Bearer <secret>" https://<tailnet-host>/v1/status
 常见原因：
 
 - helper 没有启动：在插件页面点“重启 helper”。
-- helper 端口被占用：插件会优先复用上次的本地端口；被占用时由 helper 自动改用系统分配的空闲端口，并把实际端口写入状态目录的 `helper.json`。以页面“helper 本地端口”显示的值为准；端口变化后要同步更新手动 Serve 规则。
+- 网关端口被占用：插件会按 `gateway-errors.js` 的分类提示换端口；helper 已内置于网关，不再有独立端口。手动 Serve 规则应始终指向 `u_gateway_local`。
 - DSH 以 systemd 服务运行且 `KillMode=control-group`：插件拉起的 helper 会随服务停止。启用 helper 自启单元，或把服务改为 `KillMode=process`。
-- helper 崩溃：看状态目录下的 `helper.log`。
+- 网关崩溃：看状态目录下的 `gateway.log`；网关同时承载 helper，重启网关即可恢复 helper。
 - 防火墙或 Tailscale ACL 阻止了访问。
 
 ## Serve 规则问题
@@ -462,7 +462,7 @@ WorkManager 只是兜底：它的周期任务最小间隔是 15 分钟，而且�
 | 内容 | 位置 |
 | --- | --- |
 | 插件状态 | `~/.dsh-mobile-remote/`（或 `DSH_MOBILE_STATE_DIR`） |
-| helper 日志 | 状态目录下的 `helper.log` |
+| 网关日志（含 helper） | 状态目录下的 `gateway.log` |
 | 网关日志 | 状态目录下的 `gateway.log` |
 | 实例 token 记录 | 状态目录下的 `instances/<id>.json` |
 | 事件 | 状态目录下的 `events.jsonl` |
@@ -489,6 +489,6 @@ App 设置里有“清除数据”。清除后：
 2. `tailscale status` 和 `tailscale serve status`；
 3. `curl -i https://<tailnet-host>/healthz`；
 4. App 白屏诊断卡片中的 WebView 版本和控制台错误；
-5. `helper.log` 和 `gateway.log` 的最后几十行（先脱敏）。
+5. `gateway.log` 的最后几十行（先脱敏）。
 
 有了这些信息，才能区分是网络、证书、Host 信任、token、helper 还是 WebView 引擎问题。

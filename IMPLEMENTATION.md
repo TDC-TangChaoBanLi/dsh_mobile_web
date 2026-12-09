@@ -12,24 +12,24 @@
 
 ## 实现范围
 
-- 单端口网关：内置网关在回环地址提供 Basic Auth 和 `/dsh/vN` 路径；DSH/helper 只监听回环地址。
-- 实例路径：`v1`、`v2` 依次分配并持久化；helper 固定在 `/dsh/p`。
-- 网关路径共享：Tailscale Serve/Funnel 只写一条指向网关的规则；helper 在 `/dsh/p`，所有实例在 `/dsh/v1`、`/dsh/v2` 下。
+- 单端口网关：内置网关在回环地址提供 Basic Auth、`/dsh/vN` 路径和 `/dsh/p` helper；helper 不再占用独立端口。
+- 实例路径：`v1` 分配给第一个固定实例，`v2` 依次分配并持久化；helper 固定在 `/dsh/p`。
+- 网关路径共享：Tailscale Serve/Funnel 只写一条指向网关的规则；helper 内置于网关，所有实例在 `/dsh/v1`、`/dsh/v2` 下。
 - Android 多入口：`MachineConfig.endpoints`、扫码自动发现其他入口、当前入口切换和失败回退。
 - 网关认证：用户设置用户名和密码，插件只保存 scrypt 哈希；App 首次输入一次并加密保存。
 - 网关失败提示：Supervisor 读取本次启动新增的日志，按端口占用、权限、监听地址、模块加载、Node 模式和锁超时分类；设置页显示原因、实际监听地址、网关错误和最近日志。
 - 环境探测：平台、WSL、容器、Tailscale 安装与登录状态、tailnet 域名。
 - Serve/Funnel 对账：一条入口规则指向网关，Tailscale 端口可在设置中修改；不覆盖外部规则；不使用 `tailscale serve reset`。
 - 实例登记：实例标识、心跳、token URL 重写、会话指标。
-- helper：独立进程、健康监控、状态、token、事件流、永久链接 302。
-- 会话事件：完成、异常、实例上下线、helper 启动。
-- Settings 页面：环境、接入、实例、helper、自启、凭证、清理、二维码。
+- helper：内置于网关进程，提供状态、token、事件流、永久链接 302；网关负责健康监控。
+- 会话事件：完成、异常、实例上下线、网关启动、未固定实例清理。
+- Settings 页面：环境、接入、实例固定、网关、自启、凭证、清理、二维码。
 - trusted-host：通过 `configEditor` 自动写入 profile；支持关闭和手动降级。
 - Tailscale 控制台提示：插件设置页新增配置卡片，给出控制台、DNS、Machines 和 Access controls 的直达链接，以及 MagicDNS、HTTPS 证书、DNS 名称和 ACL 的分步说明；安装文档同步补充。
 - Linux systemd 用户单元自启；其他平台给出手动说明。
 - Android App：加密存储、扫码配对、仪表盘、WebView 访问、设置、通知。
 - WebView 兼容性：打开前检查系统 WebView 版本；页面空白时展示版本、地址和控制台错误；始终提供“在浏览器中打开”兜底。
-- 打开实例前通过 helper 的 token 接口拉取最新 token；收到 401 自动重试；修复重定向后重复加载的竞争。
+- 打开实例前通过内置 helper 的 token 接口拉取最新 token；收到 401 自动重试；修复重定向后重复加载的竞争。
 - WebView 视口修正：页面等 WebView 完成布局后再加载，避免以 0 尺寸初始化视口；随后把 `html/body/#root` 的高度写成 `window.innerHeight` 像素值，并把样式表里的 `vh`、`dvh`、`vw` 换算成由像素变量表示的表达式。这样依赖 `100dvh` 的下拉菜单和对话框不会塌缩成细边。
 - WebView 弹层诊断：页面加载后用真实锚点和面板探测 CSS 锚点定位；不可用时显示 WebView 版本、User-Agent 和“在浏览器中打开”提示。
 - 文档预览双指缩放：只在 `[data-document-zoom-scrollport]` 内接管双指手势，换算成 Ctrl + 滚轮事件交给 DSH 自带的文档缩放；页面本身不缩放。
@@ -41,7 +41,7 @@
 - 系统返回键：左右侧边栏 → 聊天界面；聊天界面 → 退到后台并回到桌面，保留 WebView；DSH 页面内的弹窗先用 Escape 关闭。
 - 实例页顶栏压缩为 48dp，浏览器入口改为图标；标题同时显示实例名和远程短主机名。
 - 首屏体验：显式使用 WebView HTTP 缓存（DSH 资源仍按 ETag 重新校验）；加载期间显示深色加载层，并等待 DSH 启动页消失后才显示 WebView，避免露出浅色启动页。
-- Windows Desktop 支持：插件支持 `tailscaleBin` 配置和 `DSH_MOBILE_TAILSCALE_BIN` 环境变量；helper 启动时设置 `ELECTRON_RUN_AS_NODE=1`，适配 Electron。
+- Windows Desktop 支持：插件支持 `tailscaleBin` 配置和 `DSH_MOBILE_TAILSCALE_BIN` 环境变量；网关启动时设置 `ELECTRON_RUN_AS_NODE=1`，适配 Electron。
 - 进程级 SSE 长连接：前台界面与后台前台服务共用，同一事件按 id 去重、游标持久化、断线按游标补发。
 - 后台及时通知：App 退到后台时启动 `specialUse` 前台服务，常驻一条低优先级通知，避免进程被冻结；120 秒无心跳主动重连；设置页提供忽略电池优化入口和启动失败原因。
 - WorkManager 每 15 分钟轮询 `/v1/events`，作为前台服务无法运行时的兜底。
@@ -52,10 +52,10 @@
 
 ## 数据结构
 
-- `config.json`：机器 id、配对密钥、名称、默认实例、端口、helper 设置。
+- `config.json`：机器 id、配对密钥、名称、固定实例、默认实例、别名、路径。
 - `instances/<id>.json`：每个 DSH 进程的心跳、端口、token URL、会话指标。
 - `serve.json`：本插件拥有的 Serve 映射。
-- `events.jsonl`：`session.completed`、`session.anomaly`、`session.waiting`、`instance.online|offline`、`helper.started`。
+- `events.jsonl`：`session.completed`、`session.anomaly`、`session.waiting`、`instance.online|offline|removed`、`gateway.started`。
 - helper API v1：`/healthz`、`/v1/status`、`/v1/events`、`/v1/stream`、`/v1/instances/:id/token`、`/dsh/p/<secret>/[i/:id]`。
 - App 加密状态：machines、settings、cursors、instancePrefs、notifiedIds；token 不持久化。
 
@@ -107,9 +107,9 @@
 - 实例页缓存只在同一个 Activity 和进程内有效；旋转屏幕、系统销毁 Activity 或进程被回收后会重新加载。缓存数量越多占用内存越多，报错页面不会进入缓存。
 - 等待用户处理的通知依赖 DSH 当前的会话事件名和 `approval/asked` 行为；DSH 升级后需要复核 `ask_user_question`、`exit_plan_mode`、`approval/asked` 是否仍然存在。
 - App 内下载已覆盖 DSH 已有的 `blob:` 下载动作；文本预览工具栏没有新增可见下载按钮，图片/PDF/视频预览是否都有下载入口仍需真机确认。Android 8/9 的存储权限、MediaStore 落盘和大文件下载尚未真机复验。
-- Windows DSH Desktop 的插件安装、`tailscaleBin` 探测和 Electron helper 启动未在真实 Desktop 环境中验证；需要按文档在 Windows 上确认。
-- 永久链接依赖入口域名和配对密钥；任一变化都需要重新扫码。helper 路径固定为 `/dsh/p`，不会变化。
+- Windows DSH Desktop 的插件安装、`tailscaleBin` 探测和 Electron 网关启动未在真实 Desktop 环境中验证；需要按文档在 Windows 上确认。
+- 永久链接依赖入口域名和配对密钥；任一变化都需要重新扫码。helper 路径固定为 `/dsh/p`，不会变化；helper 与网关同进程。
 - 内置网关是唯一入口；网关进程停止时所有入口不可用（有意的 fail-closed）。
-- 内置网关进程已通过单元测试和隔离 DSH 端到端检查（无凭据 401、带凭据 health 200、helper 200、DSH 401 等待 token）。真实 Tailscale/Cloudflare/frp 链路和 Android WebView Basic Auth 尚未验证。
+- 内置网关进程已通过单元测试和隔离 DSH 端到端检查（无凭据 401、带凭据 health 200、内置 helper 200、DSH 401 等待 token）。真实 Tailscale/Cloudflare/frp 链路和 Android WebView Basic Auth 尚未验证。
 - Android 的 WebView Basic Auth 子资源认证尚未真机验证。
-- 插件卸载不会自动清理 Serve 规则和 helper；需要先在页面点“清理”。
+- 插件卸载不会自动清理 Serve 规则和网关；需要先在页面点“清理”。

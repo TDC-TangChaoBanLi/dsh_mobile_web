@@ -109,7 +109,7 @@ tailscale serve --bg --https=443 http://127.0.0.1:39770
 tailscale funnel --bg --yes --https=8443 http://127.0.0.1:39770
 ```
 
-两条命令的目标都必须是 `u_gateway_local`，不能指向 helper 39765 或 DSH 3080。
+两条命令的目标都必须是 `u_gateway_local`，不能指向 DSH 端口或已移除的 helper 端口。
 
 ### WSL + Windows Tailscale
 
@@ -230,4 +230,4 @@ Cloudflare、TryCloudflare、frp 都没有“插件内的隧道端口”配置�
 | App 首次连接 401 | 输入插件里设置的网关密码 |
 | App 子资源一直 401 | 确认 WebView 的 Basic Auth 回调生效；必要时用系统浏览器验证 |
 | SSE 不通 | TryCloudflare 不支持 SSE；命名隧道/frp 需真机验收 |
-| 出现 helper 的 `unknown path` | 入口指向了 helper 39765 而不是网关 39770；改回 `u_gateway_local` |
+| 出现 helper 的 `unknown path` | 入口没有指向网关；改回 `u_gateway_local` |

@@ -1,15 +1,14 @@
 # DSH Mobile
 
-把电脑上的 DSH 通过 Tailscale 私有网络发布给手机浏览器和 Android App。插件负责 Tailscale Serve、访问链接和 helper；手机端只读取状态、打开页面和接收通知。
+把电脑上的 DSH 通过 Tailscale 私有网络发布给手机浏览器和 Android App。插件负责 Tailscale Serve、访问链接和内置 helper；手机端只读取状态、打开页面和接收通知。
 
 ## 原理
 
-可以记成：**1 个内置网关 + 1 个 helper + 1 个 DSH**。DSH 和 helper 只监听回环地址，手机通过 Tailscale 或公网入口先到网关，再由网关按 `/dsh/vN` 路径转发。
+可以记成：**1 个内置网关（内含 helper）+ N 个 DSH**。DSH 和网关只监听回环地址，手机通过 Tailscale 或公网入口先到网关，再由网关按 `/dsh/vN` 路径转发。
 
 | 名称 | 默认值 | 作用 |
 | --- | --- | --- |
 | `p_dsh` | 3080 | DSH Web 实际监听端口 |
-| `p_helper_http` | 39765 | helper 实际监听端口；被占用时自动改用空闲端口 |
 | `p_gateway` | 39770 | 内置网关端口，统一认证和路径转发 |
 | `p_public` | 由入口决定 | Tailscale Serve/Funnel、Cloudflare、TryCloudflare 或 frp 的公网 HTTPS 端口 |
 
@@ -26,7 +25,7 @@ Tailscale Serve/Funnel 或 Cloudflare/frp/TryCloudflare
    └─ /dsh/v2/*    -> DSH 实例 2
 ```
 
-- `v1` 是第一个实例，`v2`、`v3` 依次分配；helper 固定在 `/dsh/p`。
+- `v1` 是第一个固定实例，`v2`、`v3` 依次分配；helper 固定在 `/dsh/p`，由网关进程内置。
 - Tailscale Funnel 只开放 `443`、`8443`、`10000` 三个端口，插件需要占用其中一个，剩下两个可以给其他服务。
 - 网关没运行或没设置密码时，所有公网入口默认不可用。
 - 网关密码只在每台手机首次添加时输入一次，App 会加密保存，不需要每次复制。
@@ -118,7 +117,7 @@ sudo tailscale set --operator=$USER
 tailscale status
 ```
 
-方案 B：Tailscale 只在 Windows 宿主机。这时 WSL 里没有 `tailscale` 命令，插件无法自动写规则，但也不需要为 helper 和 DSH 各写一条规则；只需要在 Windows 上写一条指向内置网关的规则：
+方案 B：Tailscale 只在 Windows 宿主机。这时 WSL 里没有 `tailscale` 命令，插件无法自动写规则，但也不需要为网关和 DSH 各写一条规则；只需要在 Windows 上写一条指向内置网关的规则：
 
 ```powershell
 & "C:\Program Files\Tailscale\tailscale.exe" serve --bg --https=443 http://127.0.0.1:39770
@@ -167,7 +166,7 @@ Node.js 需要 22 或更高。没有 npm 时可以用 `corepack enable` 和 `cor
 
 - “接入状态”没有红色错误，显示“全部就绪”；
 - 实例卡片能看到“永久入口”和二维码；
-- helper 卡片显示运行中。
+- 网关进程卡片（内置 helper）显示运行中。
 
 常见错误：
 
@@ -177,7 +176,7 @@ Node.js 需要 22 或更高。没有 npm 时可以用 `corepack enable` 和 `cor
 | 没有操作员权限 | Linux/WSL 执行 `sudo tailscale set --operator=$USER`；Windows 用管理员 PowerShell 重试 |
 | 未启用 HTTPS 证书 / 缺少 tailnet DNS 名称 | 控制台 DNS 页面开启 MagicDNS 和 HTTPS Certificates |
 | 未信任 tailnet 域名 | 点“自动写入 trusted-host”，按提示重启 DSH |
-| helper 未运行或无响应 | 点“重启 helper”；仍失败时查看 `helper.log` |
+| 网关未运行或无响应 | 点“重启网关”；仍失败时查看 `gateway.log` |
 
 处理完点“重新检测”，必要时点“重建 Serve 映射”。Windows 权限不足时的管理员命令见 [安装与配置](docs/install.md#三安装-dsh-插件)；详细错误说明见 [安装与配置](docs/install.md#四检查电脑端是否正常) 和 [排障](docs/troubleshooting.md)。
 
@@ -224,7 +223,7 @@ https://<入口>/dsh/v2/        -> DSH 实例 2
 3. 确认“通知总开关”“会话完成”“会话异常结束”“等待你处理时提醒”都已打开。
 4. 退到后台后，通知栏应出现“后台通知监听中”。
 
-电脑端保持 DSH、helper 和内置网关运行；使用 Tailscale 入口时保持 Tailscale Connected；设置页没有红色错误。测试时让会话执行一个需要一点时间的任务，锁屏等待通知；十几分钟才收到一次说明后台实时连接没有生效，按 [排障](docs/troubleshooting.md#app-在后台收不到通知) 检查。
+电脑端保持 DSH 和内置网关运行；使用 Tailscale 入口时保持 Tailscale Connected；设置页没有红色错误。测试时让会话执行一个需要一点时间的任务，锁屏等待通知；十几分钟才收到一次说明后台实时连接没有生效，按 [排障](docs/troubleshooting.md#app-在后台收不到通知) 检查。
 
 ## 常见问题
 
