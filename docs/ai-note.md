@@ -19,7 +19,7 @@
 ## 常用命令
 
 ```bash
-# 插件单元测试（49 项）
+# 插件单元测试（93 项）
 tools/verify-plugin.sh
 
 # 隔离 DSH：临时 DSH_HOME，端口 3901
@@ -92,8 +92,12 @@ sdk.dir=~/project/android-sdk
 - 所有公网入口只指向 `127.0.0.1:39770` 的内置网关；DSH/helper 只监听回环地址。
 - 路径：`/dsh/v1` 是第一个实例，`/dsh/p` 是 helper；实例按 `v1`、`v2` 持久化。helper 路径是常量，不提供配置项。
 - 内置网关先匹配 `/dsh/p/*`，再匹配 `/dsh/vN/*`；实例路径去掉 `/dsh/vN` 前缀，helper 不剥前缀，由 helper 按常量 `/dsh/p` 自己处理。
-- 网关 Basic Auth 占用 `Authorization`，所以 helper 通过网关时用 `X-DSH-Mobile-Secret`；网关转发前删除 `Authorization`，DSH 路由再删除机器密钥。
+- 网关 Basic Auth 占用 `Authorization`，所以 helper 通过网关时用 `X-DSH-Mobile-Secret`。网关**不会**替客户端注入配对密钥：helper 自己校验该头；网关转发给 DSH 前删除 `Authorization` 和 `X-DSH-Mobile-Secret`，并加上 `x-dsh-mobile-via-gateway: 1`。
 - 无凭据访问 `/dsh/v1/` 必须是 401；返回 200 表示认证漏配，插件应禁用公共入口。
+- 隐藏安全参数在 `settings.gateway.security`，不在设置页提供输入；默认密码失败 3 次锁定、60 请求/秒、32 并发、120 次拒绝触发熔断。
+- 网关直接写 `security.*` 事件到 `events.jsonl`，helper 通过 SSE 广播；不要新增独立的轮询进程，否则多个 DSH 实例会重复通知。
+- 网关写 `gateway-status.json`，插件 `snapshot` 读取后交给设置页。
+- `x-dsh-mobile-via-gateway` 是插件 API 的本机管理员判据：有该头、Host 非回环或来源非回环时，`save-gateway` 和 `cleanup` 返回 403；`regenerate-secret` 仍允许远程执行，作为紧急处置。
 - 网关由 `GatewaySupervisor` 作为独立 Node 进程启动和守护；插件写 `gateway.json` 并探测，不依赖外部反向代理。
 
 ## Android 事实
@@ -102,7 +106,7 @@ sdk.dir=~/project/android-sdk
 - 版本唯一来源是 `android/androidApp/module.yaml` 的 `versionName` / `versionCode`。
 - WebView 访问实例，先向 helper 取 token URL。
 - `MachineConfig` 支持多个 `endpoints`；扫码一个入口后从 `/v1/status` 的 `machine.routes` 自动发现其他入口；切换入口不需要重新扫码。
-- 网关密码存在 `MachineConfig.authUser/authPassword`（Keystore 加密）；HelperApi 有网关凭据时发送 Basic + `X-DSH-Mobile-Secret`，否则退回 Bearer。
+- 网关密码存在 `MachineConfig.authUser/authPassword`（Keystore 加密）；HelperApi 有网关凭据时发送 Basic + `X-DSH-Mobile-Secret`，否则退回 Bearer。App 的这个密码字段只更新本机保存值，不会修改服务器。
 - 端口和地址的固定名称见 `ports-and-urls.md`；Tailscale Funnel 只允许 443、8443、10000。
 - `PairingLinkCodec` 只接受 `/dsh/p/<secret>/`；`baseUrl` 必须包含 `/dsh/p`。
 - WebView 用 `setHttpAuthUsernamePassword` 和 `onReceivedHttpAuthRequest` 处理网关 Basic Auth；真机需验证子资源和 WebSocket。
@@ -123,7 +127,8 @@ sdk.dir=~/project/android-sdk
 - xterm 终端用自定义滚动容器和 wheel 事件滚动历史；`TerminalTouchScroll` 在 `[data-sidebar-terminal] .xterm` 上关闭原生触摸平移，把单指纵向位移换算成 `WheelEvent` 派发给 `.xterm-scrollable-element`。手指下滑看更早历史；Android WebView 会对合成 wheel 再做一次方向处理，所以 `deltaY` 直接使用手指位移方向，不能按桌面浏览器的负值写法。不要改 `.xterm` 的输入或双指手势。
 - 设置页和 Modal 通过 Portal 挂到 `body`，窄视口下用绝对/固定定位铺满屏幕。布局视口为 0 时容器会得到 0×0，点击看似没反应。`OverlayViewportFix` 只处理 `body` 下包含 `role="dialog"` 的容器：尺寸近 0 时用 `innerWidth/innerHeight` 固定，正常尺寸不改。
 - 调试 WebView 时，可以临时在 release 构建中强制调用 `WebView.setWebContentsDebuggingEnabled(true)`，安装后执行 `adb forward tcp:9222 localabstract:webview_devtools_remote_<pid>`，用 `curl http://127.0.0.1:9222/json` 拿页面 URL，用 CDP 的 `Runtime.evaluate` 和 `Page.captureScreenshot` 检查 DOM、CSS 和渲染结果。诊断完要恢复为仅调试版开启。
-- 401 时重新取 token 并重载，最多两次；403 提示 trusted-host；TLS 错误提示证书。
+- 401 时重新取 token 并重载，最多两次；403 提示 trusted-host；TLS 错误提示证书。429 提示限速/锁定，421 提示入口地址不一致。
+- 安全事件 `security.*` 由 `NotificationPolicy` 按 `notifySecurity` 开关提醒；后台及时通知仍依赖 SSE 前台服务。
 - App 始终提供“在浏览器中打开”兜底；桌面浏览器和 WebView 版本可能不同。
 - 调试版 App 开启 `WebView.setWebContentsDebuggingEnabled(true)`，可用 `chrome://inspect` 查看控制台。
 - 机器密钥保存在 Android Keystore AES-GCM 加密的 `noBackupFilesDir`；不要持久化 token。

@@ -6,7 +6,7 @@ DSH 每次启动都会生成新的进程 token，但插件**没有把 token 固�
 
 App 也不需要 helper 主动推送 token。helper 已经提供按需读取的 token 接口，App 在打开实例前拉取一次即可；token 不写入磁盘，泄露面比推送更小。
 
-公网入口还会经过 内置网关的 Basic Auth。网关密码由用户设置，App 首次添加设备时输入一次并加密保存；永久入口泄露但网关密码没有泄露时，仍然进不了 DSH。
+公网入口还会经过 内置网关的 Basic Auth。网关密码由用户在服务器本机设置，App 首次添加设备时输入一次并加密保存；永久入口泄露但网关密码没有泄露时，仍然进不了 DSH。helper 的状态、token 和事件流还要求机器配对密钥，不能只凭网关密码读取。
 
 ## 两种链接
 
@@ -111,7 +111,7 @@ helper 提供两个按需读取的接口：
 X-DSH-Mobile-Secret: <secret>
 ```
 
-本地直连 helper 时仍兼容 `Authorization: Bearer <secret>`。
+网关不会替客户端注入这个头；只有持有配对密钥的 App 或永久入口能使用 helper API。本地直连 helper 的兼容路径仍接受 `Authorization: Bearer <secret>`。
 
 App 的行为：
 
@@ -141,18 +141,19 @@ App 的行为：
 系统使用三层边界：
 
 1. **内置网关 Basic Auth**：所有入口都经过网关，没有用户名和密码不能到达 DSH/helper。
-2. **DSH token + cookie**：进入 DSH 后仍要有效的 launch token 或 cookie。
-3. **HTTPS 证书**：Tailscale/Cloudflare/frp 提供的证书必须被手机信任。
+2. **机器配对密钥**：helper 的状态、token 和事件流要求 `X-DSH-Mobile-Secret`；网关不再代客户端注入。
+3. **DSH token + cookie**：进入 DSH 后仍要有效的 launch token 或 cookie。
+4. **HTTPS 证书**：Tailscale/Cloudflare/frp 提供的证书必须被手机信任。
 
 Tailscale Serve 仍然只对同一 tailnet 开放；Funnel、Cloudflare、frp 是公网入口，但都必须先通过网关密码。网关密码和永久链接是两层独立凭据。
 
 ### 永久链接是 bearer 凭据
 
-永久链接把 `secret` 放在 `/dsh/p/` 路径里。拿到完整链接的人仍然需要网关密码，才能通过 helper 换到当前 token。需要按以下方式对待：
+永久链接把 `secret` 放在 `/dsh/p/` 路径里。拿到完整链接的人仍然需要网关密码，才能通过 helper 换到当前 token；只有网关密码、没有配对密钥的人不能读取 helper 状态或 token。需要按以下方式对待：
 
 - 不要把永久链接发到公开聊天、 issue、日志或截图里。
 - 二维码等同于永久链接，不要随意张贴。
-- 手机丢失时，先在 Tailscale 管理后台移除该设备，再在插件页面轮换配对密钥。
+- 手机丢失时，先在 Tailscale 管理后台移除该设备，再在插件页面轮换配对密钥；如果怀疑网关密码也泄露，还要在服务器本机更换密码。
 - 浏览器书签和历史会保存完整链接；使用设备锁，必要时轮换密钥。
 
 已经做的缓解：
@@ -171,6 +172,10 @@ Tailscale Serve 仍然只对同一 tailnet 开放；Funnel、Cloudflare、frp �
 - 浏览器 cookie 默认 30 天；cookie 是带签名的 `HttpOnly` cookie，JavaScript 读不到。
 - 在 内置网关后面，DSH 看到的是回环 HTTP，因此签发的 cookie 不带 `Secure` 标记；浏览器到网关这一段仍然是 HTTPS，回环这一段不出机器。
 - 如果 DSH 自己直接监听 HTTPS，cookie 会带 `Secure`。
+
+### 轮换永久入口
+
+设置页的“立即更换永久入口”会重新生成 32 字节配对密钥，永久入口立即变成新的 `/dsh/p/<新密钥>/`，旧链接、旧二维码和旧 App 配对全部失效。它不改变公网域名、网关密码和已有 DSH 会话；如果攻击者已经进入 DSH，还需要更换网关密码并重启 DSH。
 
 ### 轮换与失效
 

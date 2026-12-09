@@ -16,7 +16,10 @@
 - 实例路径：`v1` 分配给第一个固定实例，`v2` 依次分配并持久化；helper 固定在 `/dsh/p`。
 - 网关路径共享：Tailscale Serve/Funnel 只写一条指向网关的规则；helper 内置于网关，所有实例在 `/dsh/v1`、`/dsh/v2` 下。
 - Android 多入口：`MachineConfig.endpoints`、扫码自动发现其他入口、当前入口切换和失败回退。
-- 网关认证：用户设置用户名和密码，插件只保存 scrypt 哈希；App 首次输入一次并加密保存。
+- 网关认证：用户设置用户名和密码，插件只保存 scrypt 哈希；App 首次输入一次并加密保存。密码和清理操作只能在本机通过回环地址执行；helper 必须自己校验配对密钥，网关不再代客户端注入。
+- 安全防护：密码失败锁定、指数退避、令牌桶限速、连接/并发上限、SSE/WebSocket 上限、Host 校验和临时熔断；阈值是 `settings.gateway.security` 隐藏配置，设置页只显示状态。
+- 安全告警：网关把密码尝试、限流、熔断和扫描写成 `security.*` 事件；helper 通过 SSE 广播，Android App 高优先级通知，设置页显示最近 24 小时告警。
+- 永久入口更换：设置页一键生成新配对密钥，旧链接和旧二维码失效；helper 关闭旧 SSE 订阅，App 需要重新扫码。
 - 网关失败提示：Supervisor 读取本次启动新增的日志，按端口占用、权限、监听地址、模块加载、Node 模式和锁超时分类；设置页显示原因、实际监听地址、网关错误和最近日志。
 - 环境探测：平台、WSL、容器、Tailscale 安装与登录状态、tailnet 域名。
 - Serve/Funnel 对账：一条入口规则指向网关，Tailscale 端口可在设置中修改；不覆盖外部规则；不使用 `tailscale serve reset`。
@@ -55,7 +58,8 @@
 - `config.json`：机器 id、配对密钥、名称、固定实例、默认实例、别名、路径。
 - `instances/<id>.json`：每个 DSH 进程的心跳、端口、token URL、会话指标。
 - `serve.json`：本插件拥有的 Serve 映射。
-- `events.jsonl`：`session.completed`、`session.anomaly`、`session.waiting`、`instance.online|offline|removed`、`gateway.started`。
+- `gateway-status.json`：网关安全状态（锁定、熔断、并发、拒绝计数；不含凭据和 IP）。
+- `events.jsonl`：`session.completed`、`session.anomaly`、`session.waiting`、`instance.online|offline|removed`、`gateway.started`、`security.auth_attack|overload|rate_limited|scan|secret_rotated|password_changed`。
 - helper API v1：`/healthz`、`/v1/status`、`/v1/events`、`/v1/stream`、`/v1/instances/:id/token`、`/dsh/p/<secret>/[i/:id]`。
 - App 加密状态：machines、settings、cursors、instancePrefs、notifiedIds；token 不持久化。
 
@@ -63,16 +67,16 @@
 
 | 项 | 状态 |
 | --- | --- |
-| 插件 `node --test` | 本次通过（56 项） |
+| 插件 `node --test` | 本次通过（93 项） |
 | 插件隔离 DSH 启动 | 既有记录，本次未复验（临时 `DSH_HOME`，端口 3901；客户端模块出现在 boot manifest；API 200） |
 | 从 GitHub 安装 | 本次通过（临时 profile，不带提交号，安装默认分支；bundle 出现在 `--dump-config`） |
 | 真实 Tailscale 探测 | 既有记录，本次未复验（Running、tailnet 域名可读） |
 | 真实 Serve 写入 | 本次未复验（当前拓扑为一条规则指向网关 39770） |
 | 自动 trusted-host 写入 | 既有记录，本次未复验（可信 Host 返回 401、非法 Host 返回 403） |
 | 宿主 DSH 与容器 DSH 隔离 | 既有记录，本次未复验（只读检查；容器 PID 与端口未变化） |
-| App `./kotlin test` | 本次通过（47 项 JVM 单测） |
-| App `./kotlin build` | 本次通过（release；仅有弃用 API 警告） |
-| App release 构建与签名 | 本次通过（0.2.7 / versionCode 18；CN=DSH Mobile，包名 `com.dshmobile.app`，专用 keystore） |
+| App `./kotlin test` | 本次通过（48 项 JVM 单测） |
+| App `./kotlin build` | 本次通过（0.2.8 / versionCode 19；仅有弃用 API 警告） |
+| App release 构建与签名 | 本次通过（0.2.8 / versionCode 19；CN=DSH Mobile，包名 `com.dshmobile.app`，专用 keystore） |
 | 真机 WebView 打开实例 | 既有记录（Honor Android 16 真机，WebView 158；0.1.7 页面正常渲染）；0.1.9 的加载层主题、设备刷新和 0.1.8 的弹层/双指缩放未在真机复验 |
 | 弹层与视口修正 | 未在真机复验；注入脚本已在桌面 Chromium 上通过样式表改写、菜单打开和锚点探针测试 |
 | 文档预览双指缩放 | 未在真机复验；注入脚本已在桌面 Chromium 上用模拟双指事件验证会派发 Ctrl + 滚轮 |
@@ -92,7 +96,7 @@
 ## 交付产物
 
 - 插件：`plugins/dsh-mobile-remote/`（submodule；可本地 link 安装，也可从 GitHub 固定提交安装）。
-- 签名 APK：`dist/DSHMobile-0.2.7-release.apk` 和 `.sha256`；keystore 在 `android/keystore/`（别名 `dshmobile`，已被 gitignore）。
+- 已签名 APK：`dist/DSHMobile-0.2.8-release.apk` 和 `.sha256`；keystore 在 `android/keystore/`（别名 `dshmobile`，已被 gitignore）。
 - 脚本：`tools/sign-android.sh`、`tools/verify-plugin.sh`、`tools/test-profile.sh`。
 - 文档：根目录 `README.md`、`docs/`、本文件，以及插件子仓库的 `docs/DETAIL.md`。
 

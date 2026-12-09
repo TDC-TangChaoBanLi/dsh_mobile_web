@@ -28,6 +28,7 @@ Tailscale Serve/Funnel 或 Cloudflare/frp/TryCloudflare
 - `v1` 是第一个固定实例，`v2`、`v3` 依次分配；helper 固定在 `/dsh/p`，由网关进程内置。
 - Tailscale Funnel 只开放 `443`、`8443`、`10000` 三个端口，插件需要占用其中一个，剩下两个可以给其他服务。
 - 网关没运行或没设置密码时，所有公网入口默认不可用。
+- 公网暴露有风险：密码可能被爆破，带宽可能被 DDoS 打满，永久链接和 token 也可能从日志或截图泄露。上线前请读 [公网暴露安全说明](docs/public-exposure-security.md)。
 - 网关密码只在每台手机首次添加时输入一次，App 会加密保存，不需要每次复制。
 
 公网接入的完整步骤、网关配置和各入口示例见 [公网接入](docs/public-access.md)；端口和地址的固定名称见 [端口与地址名称](docs/ports-and-urls.md)。
@@ -190,7 +191,7 @@ https://<入口>/dsh/p/...   -> helper
 https://<入口>/dsh/v2/        -> DSH 实例 2
 ```
 
-- 在 **设置 → DSH 移动端 →内置网关** 设置用户名和密码，保存并重载。
+- 在 **设置 → DSH 移动端 →内置网关** 设置用户名和密码，保存并重载。密码只能在服务器本机通过回环地址修改；公网入口和 App 不能改服务器密码。
 -内置网关未运行或密码未设置时，入口不可用；页面会显示具体原因。
 - Tailscale 内网用 `tailscale serve --bg --https=443 http://127.0.0.1:39770`。
 - Tailscale Funnel 用 `tailscale funnel --bg --yes --https=8443 http://127.0.0.1:39770`；Funnel 只支持 443、8443、10000 三个端口。
@@ -242,5 +243,6 @@ https://<入口>/dsh/v2/        -> DSH 实例 2
 - [排障](docs/troubleshooting.md)：白屏、401/403、证书、通知和连接问题。
 - [访问链接与 token](docs/access-and-token.md)：永久入口和 token 的关系。
 - [单端口公网接入](docs/public-access.md)：内置网关、Basic Auth、Tailscale/Cloudflare/TryCloudflare/frp。
+- [公网暴露安全说明](docs/public-exposure-security.md)：风险、隐藏安全配置、密码锁定、限流熔断、安全告警和永久入口更换。
 - [开发与高级部署](docs/development.md)：源码克隆、构建签名、容器高级网络和网关。
 - [文档索引](docs/README.md)。

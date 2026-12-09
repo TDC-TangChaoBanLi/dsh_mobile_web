@@ -69,11 +69,13 @@ https://<入口>/dsh/v2/        -> DSH 实例 2
 
 ## 网关认证
 
--内置网关 使用 Basic Auth；用户名默认 `dsh`，密码由用户在插件里设置。
-- 插件只保存 scrypt 哈希，不保存明文。
-- App 通过 `Authorization: Basic` 访问网关；helper 额外使用 `X-DSH-Mobile-Secret`，因为 `Authorization` 已被网关占用。
--内置网关在转发给 DSH/helper 前删除 `Authorization`；DSH 看不到网关密码，helper 也看不到。
+-内置网关 使用 Basic Auth；用户名默认 `dsh`，密码由用户在服务器本机设置。
+- 插件只保存 scrypt 哈希，不保存明文；新密码至少 12 个字符。
+- App 通过 `Authorization: Basic` 访问网关；helper 额外使用 `X-DSH-Mobile-Secret`，因为 `Authorization` 已被网关占用。网关不会替客户端注入这个头，只有持有配对密钥的客户端能使用 helper API。
+-内置网关在转发给 DSH 前删除 `Authorization` 和 `X-DSH-Mobile-Secret`，并加上 `x-dsh-mobile-via-gateway: 1`；DSH 看不到网关密码，插件 API 也能据此禁止公网修改密码和清理。
 - 无凭据访问 `__dsh_gateway/healthz` 必须是 `401`；如果返回 `200`，插件判定认证漏配并禁用入口。这个探针不会和 DSH 自身的 401 混淆。
+- 网关执行 Host 校验、密码尝试锁定、令牌桶限速、并发上限和熔断；默认参数是隐藏配置，见 [公网暴露安全说明](public-exposure-security.md)。
+- 安全事件写入 `events.jsonl`，helper 通过 SSE 广播，App 显示系统通知。改密码会关闭现有网关连接；换配对密钥会关闭 helper SSE 订阅。
 
 ## DSH 端口与插件跟随
 
@@ -127,12 +129,13 @@ id = H(profile ‖ 0x00 ‖ realpath(cwd))[0, 12]
 
 ```text
 config.json         机器 id、配对密钥、名称、实例名称、网关、接入方式、实例路径、心跳设置
-gateway.json         内置网关读取的配置（Basic Auth、固定实例路径）
+gateway.json         内置网关读取的配置（Basic Auth、隐藏安全参数、允许 Host、固定实例路径）
+gateway-status.json  网关安全状态（锁定、熔断、并发、拒绝计数；不含凭据和 IP）
 gateway.pid          内置网关进程号、端口和启动时间
 gateway.log          内置网关日志
 instances/<id>.json 每个 DSH 进程的心跳、端口、路径、token URL、各入口地址、会话指标
 serve.json          本插件拥有的 Tailscale 网关规则
-events.jsonl        会话完成/异常/等待用户、实例上下线、helper 启动等事件
+events.jsonl        会话完成/异常/等待用户、实例上下线、helper 启动和安全事件
 autostart.json      自启记录
 locks/              跨进程文件锁
 ```
@@ -148,7 +151,11 @@ locks/              跨进程文件锁
 - `session.waiting`：会话暂停等待用户处理，`reason` 为 `question`（回答问题）、`plan`（审阅计划）或 `approval`（授权确认）。
 - `instance.online` / `instance.offline`：实例上下线。
 - `gateway.started`：网关（含 helper）启动；
-- `instance.removed`：未固定实例停止后被清理。
+- `instance.removed`：未固定实例停止后被清理；
+- `security.auth_attack`：密码尝试达到阈值；
+- `security.overload` / `security.rate_limited`：限速或熔断；
+- `security.scan`：大量无关请求或扫描；
+- `security.secret_rotated` / `security.password_changed`：永久入口或密码变更。
 
 通知开启且 App 在前台或后台服务运行时，App 进程内为每台机器保持一条 SSE 订阅（代码中的 `EventStream`），前台界面和后台服务共用这一份订阅。事件按 id 去重，事件游标持久化，重连时从游标之后补发，避免重复通知和漏通知。
 

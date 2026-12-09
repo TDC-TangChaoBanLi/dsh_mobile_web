@@ -63,7 +63,7 @@ github:TDC-TangChaoBanLi/dsh_mobile_plugin
 2. 电脑安装 Tailscale 并登录（只用公网入口时也建议保留，便于内网备用）。
 3. 在 Tailscale 控制台开启 MagicDNS 和 HTTPS 证书。
 4. 给 DSH 安装 DSH Mobile 插件。
-5. 打开 DSH 的 **Settings → DSH 移动端**，在“内置网关”里设置用户名和密码，保存。
+5. 在服务器本机打开 DSH 的 **Settings → DSH 移动端**，在“内置网关”里设置用户名和密码，保存。公网入口和手机 App 看不到修改密码的输入框。
 6. 手机安装 DSH Mobile，扫描 DSH 设置里的二维码；首次连接时输入一次网关密码。使用内网入口时还要安装 Tailscale。
 7. 设置手机和 App 的电池优化、通知权限。
 
@@ -339,7 +339,7 @@ dsh plugin --profile web add "github:TDC-TangChaoBanLi/dsh_mobile_plugin"
 
 ## 五、网关与公网入口
 
-所有入口都先到本机内置网关。在 **设置 → DSH 移动端 → 内置网关** 设置用户名和密码并保存后，网关才会启用。
+所有入口都先到本机内置网关。在 **设置 → DSH 移动端 → 内置网关** 设置用户名和密码并保存后，网关才会启用。密码只能在服务器本机通过回环地址修改；公网入口和手机 App 只能使用，不能修改服务器密码。
 
 ```text
 https://<入口>/dsh/v1/        -> DSH 实例 1
@@ -352,9 +352,9 @@ https://<入口>/dsh/v2/        -> DSH 实例 2
 - Tailscale Serve 和 Funnel 的端口都可以在“接入方式”卡片里修改并保存；Funnel 端口只能选 443、8443 或 10000
 - Cloudflare、TryCloudflare、frp：只需要一个域名/隧道指向 `http://127.0.0.1:39770`
 
-完整的网关配置、Cloudflare/frp 示例和安全说明见 [公网接入](public-access.md)。
+完整的网关配置、Cloudflare/frp 示例见 [公网接入](public-access.md)；公网暴露的风险、隐藏安全配置、密码锁定和熔断、告警和永久入口更换见 [公网暴露安全说明](public-exposure-security.md)。
 
-内置网关未运行或密码未设置时，页面会显示 `gateway-*` 原因，入口不可用；这是有意的 fail-closed 设计。
+内置网关未运行或密码未设置时，页面会显示 `gateway-*` 原因，入口不可用；这是有意的 fail-closed 设计。检测到 DSH 监听非回环地址时，页面还会显示 `dsh-not-loopback`，因为这时公网可能绕过网关直接访问 DSH。
 
 ## 六、手机 App 扫码连接
 
