@@ -46,7 +46,7 @@ Tailscale Serve/Funnel 或 Cloudflare/frp/TryCloudflare
 
 ## 开始前
 
-- 电脑已安装 DSH，版本在 `>=0.2.2-rc.5 <0.3.0` 范围内。
+- 电脑已安装 DSH，版本在 `>=0.2.2-rc.5 <0.4.0` 范围内。
 - 插件会自动启动内置网关，不需要额外安装 Caddy、nginx 或其他反向代理。
 - 使用 Tailscale 内网访问时，电脑和手机使用同一个 Tailscale 账号。
 - 手机是 Android 8.0 或更高版本。

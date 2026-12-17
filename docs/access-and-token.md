@@ -29,7 +29,7 @@ https://<入口>/dsh/p/<secret>/i/<instance-id>
 
 ## DSH token 的生命周期
 
-DSH 的浏览器认证由 `@deepseek-ai/dsh-client-connection` 提供。每个 DSH 进程启动时生成一个随机的 launch token：
+DSH 的浏览器认证由认证组件提供：较早版本在 `@deepseek-ai/dsh-client-connection` 中，DSH 0.3 起默认 Token 认证在 `@deepseek-ai/dsh-host-authentication-token` 中，二维码和配对登录由远程连接组件提供。每个 DSH 进程启动时生成一个随机的 launch token：
 
 ```text
 token = Base64URL(R)
@@ -50,7 +50,7 @@ http://127.0.0.1:<port>/?token=<token>
 3. 为该 `host:port` 签发一个带签名、`HttpOnly`、`SameSite=Strict` 的 cookie；
 4. 303 重定向到 `./`，也就是干净的页面地址。
 
-cookie 的有效期由 DSH 的 `connection.cookieMaxAgeDays` 决定，默认 30 天。cookie 的 audience 是 `host:port`，所以不同实例的端口必须不同，否则会话会串。
+cookie 的有效期默认 30 天：较早版本由 `connection.cookieMaxAgeDays` 控制，DSH 0.3 起由 Token 认证组件的 `cookieMaxAgeDays` 控制。cookie 的 audience 是当前访问的 `host:port`，所以不同实例的端口必须不同，否则会话会串。
 
 token 本身不绑定 authority。插件把 DSH 在回环地址上的 token URL 改写成 tailnet 地址，仍然能被 DSH 接受；真正绑定 authority 的是随后签发的 cookie。
 
@@ -195,7 +195,7 @@ Tailscale Serve 仍然只对同一 tailnet 开放；Funnel、Cloudflare、frp �
 
 | 配置 | 位置 | 作用 |
 | --- | --- | --- |
-| `connection.cookieMaxAgeDays` | DSH profile 的 `connection` 行 | 浏览器 cookie 有效期，默认 30 天 |
+| cookie 有效期 | 较早版本在 DSH profile 的 `connection` 行（`cookieMaxAgeDays`），DSH 0.3 起在 `authentication-token` 行 | 浏览器 cookie 有效期，默认 30 天 |
 | `settings.heartbeatMs` | 插件状态 `config.json` | token URL 刷新间隔，默认 10000 毫秒 |
 | `secret` | 插件状态 `config.json` | 永久链接中的配对密钥，可在插件页面轮换 |
 | `stateDirectory` / `DSH_MOBILE_STATE_DIR` | 插件配置或环境变量 | 状态目录位置 |

@@ -237,6 +237,7 @@ Windows 上如果 `npm install -g pnpm@10` 之后仍然找不到，检查 `%APPD
 | `gateway-lock-timeout` | 等待其它 DSH 实例完成网关启动超时 | 稍后重试；检查状态目录下的 `locks/gateway.lock` |
 | `gateway-module-failed` | 网关程序加载失败 | 重新安装插件；确认 Node/Electron 版本兼容 |
 | `gateway-run-as-node-failed` | DSH Desktop 没有以 Node 模式运行网关 | 改用 `dsh web`，或检查 Electron 的 RunAsNode 设置 |
+| `access-link-error` | 实例没有生成带登录令牌的访问链接 | 查看实例卡片里的具体原因；升级 DSH 后确认默认的 Token 登录组件已启用，必要时更新插件 |
 
 排查时可以执行：
 

@@ -52,6 +52,8 @@
 - 通知深链：点击通知时等本地状态加载完成、NavHost 挂上导航图后再跳转；冷启动时不会再在导航图未就绪时调用导航而闪退。
 - 实例页缓存：离开实例页时把 WebView 暂停后放入最近最少使用缓存，返回时直接复用，不再重新加载；容量可在设置页选择 0–4 个，默认 2 个。
 - 插件单元测试、App JVM 单元测试、release 签名脚本。
+- 版本兼容：兼容旧版 `connection.authenticatedUrl`，DSH 0.3 起改用 `webserver/entry-url` 收集带 token 的入口地址；Host 信任检查兼容旧版 `requestRejection` 和新版 `admit`；设置页路由在新版只接受 owner Peer。
+- 错误提示：已固定实例没有可用访问链接时，顶部“接入状态”列出具体原因；实例卡片用“链接已就绪”“链接未生成”“链接生成失败”显示链接状态，并展示实际错误。
 
 ## 数据结构
 
@@ -67,8 +69,10 @@
 
 | 项 | 状态 |
 | --- | --- |
-| 插件 `node --test` | 本次通过（93 项） |
-| 插件隔离 DSH 启动 | 既有记录，本次未复验（临时 `DSH_HOME`，端口 3901；客户端模块出现在 boot manifest；API 200） |
+| 插件 `node --test` | 本次通过（99 项） |
+| 插件隔离 DSH 启动 | 本次通过（DSH 0.3.0-rc.3，临时 `DSH_HOME`，端口 3901；客户端模块出现在 boot manifest；API 200） |
+| DSH 0.3 实例访问链接 | 本次通过（隔离 DSH 0.3.0-rc.3，端口 3902；通过入口事件生成 `accessUrl`，`accessError` 为空） |
+| 旧版 DSH 0.2.2-rc.5 接口路径 | 本次通过（隔离 DSH 0.2.2-rc.5，端口 3903；通过旧接口生成 `accessUrl`，`accessError` 为空） |
 | 从 GitHub 安装 | 本次通过（临时 profile，不带提交号，安装默认分支；bundle 出现在 `--dump-config`） |
 | 真实 Tailscale 探测 | 既有记录，本次未复验（Running、tailnet 域名可读） |
 | 真实 Serve 写入 | 本次未复验（当前拓扑为一条规则指向网关 39770） |

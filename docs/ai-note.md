@@ -19,7 +19,7 @@
 ## 常用命令
 
 ```bash
-# 插件单元测试（93 项）
+# 插件单元测试（99 项）
 tools/verify-plugin.sh
 
 # 隔离 DSH：临时 DSH_HOME，端口 3901
@@ -71,7 +71,8 @@ sdk.dir=~/project/android-sdk
 ### token
 
 - 每个 DSH 进程启动时生成新的 launch token，32 字节随机值，Base64URL 编码。
-- `ctx.connection.authenticatedUrl(baseUrl)` 把 token 作为 `?token=` 加到地址上。
+- DSH 0.2.2-rc.5 到 0.3.0 之前，`ctx.connection.authenticatedUrl(baseUrl)` 把 token 作为 `?token=` 加到地址上。
+- DSH 0.3 起移除 `connection.authenticatedUrl`，Token 登录组件通过 `webserver/entry-url(baseUrl, entries)` 事件贡献带 token 的入口。插件先调用旧方法，不存在时触发该事件并挑选与基地址同 origin、同路径且恰好带一个 token 的入口；触发 `webserver/*` 事件时把 WebServer 作为 thisArg 传入。
 - token 不绑定 authority；DSH 在 `GET /?token=...` 时检查 Host 和 token，然后为 `host:port` 签发带签名的 `HttpOnly` cookie，并 303 到 `./`。
 - cookie 默认 30 天，由 `connection.cookieMaxAgeDays` 控制。
 - 因此插件可以把回环 token URL 改写成 tailnet 地址，不需要重启 DSH。
@@ -81,7 +82,9 @@ sdk.dir=~/project/android-sdk
 ### 插件 API
 
 - `ctx.webServer.register({ kind: 'exact', path, handler })` 注册插件路由。
-- `ctx.connection.requestRejection(req)` 复用 DSH 的 Host/Origin 和 cookie 准入。
+- 旧版 DSH 用 `ctx.connection.requestRejection(req)` 复用 Host/Origin 和 cookie 准入；DSH 0.3 起移除该方法，改为触发 `webserver/authorize` 事件并传入 anonymous 策略判断 Host 信任；同时 WebServer 路由默认要求认证、把 owner Peer 传给处理函数。
+- 插件设置页路由在旧版 DSH 不传 Peer，继续走 `requestRejection`；新版 DSH 传入 Peer，只接受 owner，避免非 owner 访问管理接口。
+- 顶部“接入状态”的必需原因必须覆盖已固定实例没有访问链接的情况；实例卡片的链接状态使用“链接已就绪”“链接未生成”“链接生成失败”，不要用“映射异常”。
 - `ctx.webServer.port` 是 DSH 实际监听端口。
 - `ctx.get('configEditor')` 用于持久化配置；没有时要在页面提供手动降级。
 - 单端口网关配置保存在 `config.json` 的 `settings.gateway`；实例路径在 `settings.instancePaths`；接入方式在 `settings.routes`。
