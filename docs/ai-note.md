@@ -19,7 +19,7 @@
 ## 常用命令
 
 ```bash
-# 插件单元测试（99 项）
+# 插件单元测试（100 项）
 tools/verify-plugin.sh
 
 # 隔离 DSH：临时 DSH_HOME，端口 3901
@@ -102,6 +102,7 @@ sdk.dir=~/project/android-sdk
 - 网关写 `gateway-status.json`，插件 `snapshot` 读取后交给设置页。
 - `x-dsh-mobile-via-gateway` 是插件 API 的本机管理员判据：有该头、Host 非回环或来源非回环时，`save-gateway` 和 `cleanup` 返回 403；`regenerate-secret` 仍允许远程执行，作为紧急处置。
 - 网关由 `GatewaySupervisor` 作为独立 Node 进程启动和守护；插件写 `gateway.json` 并探测，不依赖外部反向代理。
+- 网关主入口判断比较 `process.argv[1]` 与 `import.meta.url` 的真实路径；插件以符号链接（本地 `link` 安装）运行时也能启动。
 
 ## Android 事实
 
