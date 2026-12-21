@@ -35,7 +35,7 @@
 - 打开实例前通过内置 helper 的 token 接口拉取最新 token；收到 401 自动重试；修复重定向后重复加载的竞争。
 - WebView 视口修正：页面等 WebView 完成布局后再加载，避免以 0 尺寸初始化视口；随后把 `html/body/#root` 的高度写成 `window.innerHeight` 像素值，并把样式表里的 `vh`、`dvh`、`vw` 换算成由像素变量表示的表达式。这样依赖 `100dvh` 的下拉菜单和对话框不会塌缩成细边。
 - WebView 弹层诊断：页面加载后用真实锚点和面板探测 CSS 锚点定位；不可用时显示 WebView 版本、User-Agent 和“在浏览器中打开”提示。
-- 文档预览双指缩放：只在 `[data-document-zoom-scrollport]` 内接管双指手势，换算成 Ctrl + 滚轮事件交给 DSH 自带的文档缩放；页面本身不缩放。
+- 文档预览双指缩放：`PinchZoomWebView` 在视图层截获双指手势，阻止 WebView 把页面整体放大；`DocumentPinchZoom` 安装的页面桥接函数把两指距离变化换算成 Ctrl + 滚轮事件，派发给手指位置下的元素，交给 DSH 自带的文档缩放和底部缩放控件处理。
 - 加载体验：WebView 加载层和 WebView 底色使用当前 Material 主题，跟随系统深浅色；不再固定为深色。
 - App 内下载：捕获 DSH 的 `blob:`/`data:` 下载动作，按 256 KiB 分块经 JavaScript 接口交给 Android；Android 10 及以上写入 `MediaStore.Downloads`，Android 8/9 使用公共下载目录或应用外部目录。支持文件名清洗、重名编号、1 GB 上限和同时 4 个下载。
 - 终端触摸滚动：只在右侧边栏的 `.xterm` 区域接管单指纵向滑动，换算成滚轮事件交给 xterm 自己的滚动容器；手指下滑看更早输出；不改变终端输入、聚焦和双指手势。
@@ -79,12 +79,12 @@
 | 真实 Serve 写入 | 本次未复验（当前拓扑为一条规则指向网关 39770） |
 | 自动 trusted-host 写入 | 既有记录，本次未复验（可信 Host 返回 401、非法 Host 返回 403） |
 | 宿主 DSH 与容器 DSH 隔离 | 既有记录，本次未复验（只读检查；容器 PID 与端口未变化） |
-| App `./kotlin test` | 本次通过（48 项 JVM 单测） |
-| App `./kotlin build` | 本次通过（0.2.8 / versionCode 19；仅有弃用 API 警告） |
-| App release 构建与签名 | 本次通过（0.2.8 / versionCode 19；CN=DSH Mobile，包名 `com.dshmobile.app`，专用 keystore） |
+| App `./kotlin test` | 本次通过（51 项 JVM 单测） |
+| App `./kotlin build` | 本次通过（0.2.9 / versionCode 20；仅有弃用 API 警告） |
+| App release 构建与签名 | 本次通过（0.2.9 / versionCode 20；CN=DSH Mobile，包名 `com.dshmobile.app`，专用 keystore） |
 | 真机 WebView 打开实例 | 既有记录（Honor Android 16 真机，WebView 158；0.1.7 页面正常渲染）；0.1.9 的加载层主题、设备刷新和 0.1.8 的弹层/双指缩放未在真机复验 |
 | 弹层与视口修正 | 未在真机复验；注入脚本已在桌面 Chromium 上通过样式表改写、菜单打开和锚点探针测试 |
-| 文档预览双指缩放 | 未在真机复验；注入脚本已在桌面 Chromium 上用模拟双指事件验证会派发 Ctrl + 滚轮 |
+| 文档预览双指缩放 | 距离换算 JVM 单测通过；页面桥接脚本已在桌面 Firefox 上对真实 DSH 预览验证能修改底部缩放控件；原生双指手势代码已编译，未在真机复验 |
 | App 内 blob 下载桥 | 页面侧拦截、分块和字节还原已在桌面 Chromium + 模拟 Android 接口验证；MediaStore、存储权限和真机落盘未复验 |
 | 终端触摸滚动 | 注入脚本已在桌面 Chromium 上用合成触摸事件验证会派发正确方向的滚轮事件；真机 xterm 滚动手感未复验 |
 | 整屏对话框兜底 | 注入脚本已在桌面 Chromium 上验证 0×0 容器会恢复为视口尺寸，正常容器不被修改；真机设置页未复验 |
@@ -101,7 +101,7 @@
 ## 交付产物
 
 - 插件：`plugins/dsh-mobile-remote/`（submodule；可本地 link 安装，也可从 GitHub 固定提交安装）。
-- 已签名 APK：`dist/DSHMobile-0.2.8-release.apk` 和 `.sha256`；keystore 在 `android/keystore/`（别名 `dshmobile`，已被 gitignore）。
+- 已签名 APK：`dist/DSHMobile-0.2.9-release.apk` 和 `.sha256`；keystore 在 `android/keystore/`（别名 `dshmobile`，已被 gitignore）。
 - 脚本：`tools/sign-android.sh`、`tools/verify-plugin.sh`、`tools/test-profile.sh`。
 - 文档：根目录 `README.md`、`docs/`、本文件，以及插件子仓库的 `docs/DETAIL.md`。
 
@@ -111,7 +111,7 @@
 - 子模块内提交后需在对应子仓库 push，再在总仓库提交新的子模块指针。
 - Windows/macOS 自启只提供手动说明，未实现一键命令。
 - 相机权限、通知点击、国产 ROM 后台行为尚未在真机上验证；WebView 打开实例已在 Honor Android 16 真机（WebView 158）上验证。
-- 0.2.1 的终端触摸滚动和整屏对话框兜底、0.2.0 的 blob 下载落盘、0.1.9 的加载层主题和设备状态刷新，以及 0.1.8 的视口单位修正、下拉菜单、工作区选择窗口和文档预览双指缩放尚未在真机上复验；真实 WebView 的视口单位是否被计算成 0、以及锚点探测结果需要装机确认。
+- 0.2.1 的终端触摸滚动和整屏对话框兜底、0.2.0 的 blob 下载落盘、0.1.9 的加载层主题和设备状态刷新，以及 0.1.8 的视口单位修正、下拉菜单、工作区选择窗口尚未在真机上复验；0.2.9 的文档预览双指缩放原生手势仍需真机确认；真实 WebView 的视口单位是否被计算成 0、以及锚点探测结果需要装机确认。
 - 后台及时通知依赖系统允许前台服务运行并忽略电池优化；国产 ROM 还需要用户手动允许自启动和后台运行。前台服务、通知点击和 Doze 行为尚未在真机上验证。
 - 实例页缓存只在同一个 Activity 和进程内有效；旋转屏幕、系统销毁 Activity 或进程被回收后会重新加载。缓存数量越多占用内存越多，报错页面不会进入缓存。
 - 等待用户处理的通知依赖 DSH 当前的会话事件名和 `approval/asked` 行为；DSH 升级后需要复核 `ask_user_question`、`exit_plan_mode`、`approval/asked` 是否仍然存在。

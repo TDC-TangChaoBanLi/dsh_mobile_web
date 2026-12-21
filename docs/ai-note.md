@@ -120,7 +120,7 @@ sdk.dir=~/project/android-sdk
 - `WebViewClient.onPageFinished` 后等待 5 秒，用 JS 检查 `#root` 是否为空，并把控制台错误一起展示。
 - `AndroidView` 的 `update` 不能拿 `view.url` 和目标 URL 比较。DSH 收到 token 后会 303 到干净地址，`view.url` 会变化，比较会导致重复加载。应只比较“请求加载的地址”。
 - 首次 `loadUrl` 必须等 WebView 有正宽高。部分 Android 16 + WebView 158 设备上，0 尺寸时初始化的视口会让 `html/body/#root { height: 100% }` 和 `100vh`/`100dvh` 一直是 0，而 `window.innerHeight` 正常；主框架可以靠像素高度恢复，但菜单和对话框会塌缩。`DshWebView` 在 `addOnLayoutChangeListener` 里调用 `ensureLoaded`，`WebViewViewportFix` 再把样式表里的 `vh`/`dvh`/`vw` 改写成 `--dsh-mobile-vh`/`--dsh-mobile-vw` 像素变量，并监听 `resize`、`orientationchange` 和 `visualViewport.resize`。
-- 文档预览的双指缩放由 `DocumentPinchZoom` 注入：只处理 `[data-document-zoom-scrollport]` 内的双指手势，按两指距离比例生成 Ctrl + 滚轮事件，复用 DSH 自己的 `ZoomViewport` 逻辑；不要打开 WebView 页面缩放。
+- 文档预览的双指缩放分两层：`PinchZoomWebView` 在视图层接管双指手势并吞掉多指事件，防止 Android WebView 把整个页面放大；`DocumentPinchZoom` 注入的页面函数按两指距离比例生成 Ctrl + 滚轮事件，派发给手指位置下的元素，复用 DSH 自己的 `ZoomViewport` 逻辑。不要依赖页面触摸脚本接收双指手势：Android WebView 可能优先把双指手势用于页面缩放，页面脚本不一定收到完整触摸流。
 - App 的 `WebView` 关闭页面缩放（`setSupportZoom(false)`），并显式设置 `useWideViewPort = true`、`loadWithOverviewMode = false`，让页面按 `width=device-width` 布局。
 - 加载层和 WebView 底色必须使用 `MaterialTheme.colorScheme`，不能写死深色；`DshTheme` 在 Android 12 及以上使用动态取色，系统切换深浅色时要跟着变化。
 - 仪表盘进入页面和 App 回到前台时都会立即触发一次状态刷新，之后按 `refreshSeconds` 轮询；`refreshAll` 的 `refreshing` 标记要在 `finally` 里复位，避免取消后一直显示刷新中。
