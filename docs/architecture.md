@@ -18,7 +18,7 @@ DSH Mobile 把一台机器上的 DSH 实例发布给手机浏览器和 Android A
 | --- | --- | --- |
 | DSH | 每台机器 | 提供 Web 界面，默认只监听回环地址 |
 | 插件 | 每台机器的 DSH 进程内 | 分配实例路径、生成 gateway.json、写 Tailscale 规则、登记/固定实例、采集事件 |
-| 网关 + 内置 helper | 每台机器上的独立 Node 进程 | 脱离 DSH 存活；执行 Basic Auth、路径转发，并提供状态、token、事件流和永久入口重定向 |
+| 网关 + 内置 helper | 每台机器上的独立 Node 进程 | 在 `dsh web` 下脱离 DSH 存活，在 DSH Desktop 下随 DSH 退出；执行 Basic Auth、路径转发，并提供状态、token、事件流和永久入口重定向 |
 |内置网关 | 每台机器 | 唯一对外入口；Basic Auth、`/dsh/vN` 路径、WebSocket/SSE 转发 |
 | Tailscale / 隧道 | 每台机器和手机 | 提供公网或 tailnet 的传输层 |
 | App / 手机浏览器 | 手机 | 读取 helper 状态、打开 DSH Web UI；App 额外提供仪表盘、多入口切换与通知 |
@@ -83,9 +83,11 @@ DSH Web 默认监听 `3080`。如果端口已被占用，DSH 启动会因 `EADDR
 
 插件读取 `ctx.webServer.port`，把当前实例的端口写进 gateway.json 的 `/dsh/vN` 目标。实例端口变化后，插件重新生成 gateway.json 并 reload。外部隧道（cloudflared/frpc）只需要指向 `u_gateway_local`，不需要跟着 DSH 端口变化。
 
+DSH Desktop 运行在 Electron 下。插件启动的网关与当前 DSH 进程绑定：DSH 退出或自动更新时，网关随父进程退出，避免桌面程序文件被占用导致更新无法安装；重新打开 DSH Desktop 后网关自动恢复。普通 `dsh web` 下网关仍独立存活，DSH 重启后永久入口继续可用。
+
 ## Host 与 Origin 信任
 
-Tailscale Serve 会保留原始 `Host` 请求头。DSH 0.2.2 的 Host/Origin 信任墙只接受回环地址、监听地址本身，或 `connection.trustedHosts` 中声明的 authority。因此直接访问 `https://<tailnet-host>:<端口>` 时，DSH 可能返回 403。
+Tailscale Serve 会保留原始 `Host` 请求头。DSH 的 Host/Origin 信任墙只接受回环地址、监听地址本身，或 `connection.trustedHosts` 中声明的 authority。因此直接访问 `https://<tailnet-host>:<端口>` 时，DSH 可能返回 403。
 
 插件在首次启动时通过 DSH 的 `configEditor` 把当前 tailnet 域名写入当前 profile 的 `connection.trustedHosts`。写入的是不带端口的条目，例如：
 

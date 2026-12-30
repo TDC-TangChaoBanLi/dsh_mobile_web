@@ -103,9 +103,11 @@ Tailscale 装在其它目录（例如 `D:\Softwares\Tailscale\tailscale.exe`）�
 
 优先级为：插件页面的路径 > 插件行 `tailscaleBin` > `DSH_MOBILE_TAILSCALE_BIN` > `PATH` > 标准安装目录。插件页面的环境卡片会显示实际使用的路径和错误原因。
 
-#### Desktop 的 helper
+#### Desktop 的网关与 helper
 
-DSH Desktop 运行在 Electron 下。插件拉起 helper 时会设置 `ELECTRON_RUN_AS_NODE=1`，让 Desktop 的可执行文件以 Node 方式运行 helper。普通 `dsh web` 会忽略这个变量，行为不变。
+DSH Desktop 运行在 Electron 下。插件拉起网关（内含 helper）时会设置 `ELECTRON_RUN_AS_NODE=1`，让 Desktop 的可执行文件以 Node 方式运行网关。普通 `dsh web` 会忽略这个变量，行为不变。
+
+DSH Desktop 下，插件启动的网关与当前 DSH 进程绑定：插件退出时会停止自己启动的网关，网关也会在父进程消失或私有 IPC 通道关闭时自行退出。这样桌面自动更新可以替换程序文件并正常重启；重新打开 Desktop 后网关会自动启动。普通 `dsh web` 下网关仍独立存活。
 
 如果网关卡片显示启动失败，先看 `gateway.log` 和页面上的错误；Electron 的 fuses 被裁剪得较严格时，可能需要在同一环境里用 Node 手动启动网关，或改用 `dsh web` 运行 DSH。
 

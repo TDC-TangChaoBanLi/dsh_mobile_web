@@ -19,7 +19,7 @@
 ## 常用命令
 
 ```bash
-# 插件单元测试（100 项）
+# 插件单元测试（106 项）
 tools/verify-plugin.sh
 
 # 隔离 DSH：临时 DSH_HOME，端口 3901
@@ -63,7 +63,7 @@ sdk.dir=~/project/android-sdk
 ### Host/Origin 信任
 
 - Tailscale Serve 保留原始 `Host`。
-- DSH 0.2.2 只接受回环、监听地址或 `connection.trustedHosts` 中的 authority。
+- DSH 只接受回环、监听地址或 `connection.trustedHosts` 中的 authority。
 - 不带端口的 entry 匹配任意端口。
 - 插件通过 `configEditor` 写 profile 的 `connection` 行；写入后重启 DSH 不需要再加 `--trusted-host`。
 - 403 是 Host 被拒绝；401 是 Host 已通过但未认证。排障时先区分这两个状态。
@@ -71,19 +71,17 @@ sdk.dir=~/project/android-sdk
 ### token
 
 - 每个 DSH 进程启动时生成新的 launch token，32 字节随机值，Base64URL 编码。
-- DSH 0.2.2-rc.5 到 0.3.0 之前，`ctx.connection.authenticatedUrl(baseUrl)` 把 token 作为 `?token=` 加到地址上。
-- DSH 0.3 起移除 `connection.authenticatedUrl`，Token 登录组件通过 `webserver/entry-url(baseUrl, entries)` 事件贡献带 token 的入口。插件先调用旧方法，不存在时触发该事件并挑选与基地址同 origin、同路径且恰好带一个 token 的入口；触发 `webserver/*` 事件时把 WebServer 作为 thisArg 传入。
+- 当前 DSH 已没有 `ctx.connection.authenticatedUrl`；插件触发 `webserver/entry-url(baseUrl, entries)` 事件（把 WebServer 作为 thisArg），挑选与基地址同 origin、同路径且恰好带一个 token 的入口；旧版 DSH 才直接调用 `authenticatedUrl`。
 - token 不绑定 authority；DSH 在 `GET /?token=...` 时检查 Host 和 token，然后为 `host:port` 签发带签名的 `HttpOnly` cookie，并 303 到 `./`。
-- cookie 默认 30 天，由 `connection.cookieMaxAgeDays` 控制。
+- cookie 默认 30 天，由 `authentication-token` 行的 `cookieMaxAgeDays` 控制。
 - 因此插件可以把回环 token URL 改写成 tailnet 地址，不需要重启 DSH。
 - 插件不固定 token；固定的是机器配对密钥 `secret`。永久链接由 helper 在请求时读取当前 `accessUrl` 再 302。
 - helper 已有 `/v1/instances/:id/token` 返回当前 token URL；App 在打开实例前调用它，不要新增推送 token 的机制。
 
 ### 插件 API
 
-- `ctx.webServer.register({ kind: 'exact', path, handler })` 注册插件路由。
-- 旧版 DSH 用 `ctx.connection.requestRejection(req)` 复用 Host/Origin 和 cookie 准入；DSH 0.3 起移除该方法，改为触发 `webserver/authorize` 事件并传入 anonymous 策略判断 Host 信任；同时 WebServer 路由默认要求认证、把 owner Peer 传给处理函数。
-- 插件设置页路由在旧版 DSH 不传 Peer，继续走 `requestRejection`；新版 DSH 传入 Peer，只接受 owner，避免非 owner 访问管理接口。
+- 当前 DSH 的 WebServer 路由默认要求认证，注册时写 `auth: 'required'`；处理函数会收到已认证的 Peer，插件路由只允许 `principal.kind === 'owner'`。
+- 当前 DSH 已没有 `connection.requestRejection`；Host 信任检查改为触发 `webserver/authorize` 事件并传 `anonymous` 策略，旧版 DSH 才调用 `requestRejection`；插件设置页路由在旧版不传 Peer，继续走 `requestRejection`。
 - 顶部“接入状态”的必需原因必须覆盖已固定实例没有访问链接的情况；实例卡片的链接状态使用“链接已就绪”“链接未生成”“链接生成失败”，不要用“映射异常”。
 - `ctx.webServer.port` 是 DSH 实际监听端口。
 - `ctx.get('configEditor')` 用于持久化配置；没有时要在页面提供手动降级。
@@ -103,6 +101,8 @@ sdk.dir=~/project/android-sdk
 - `x-dsh-mobile-via-gateway` 是插件 API 的本机管理员判据：有该头、Host 非回环或来源非回环时，`save-gateway` 和 `cleanup` 返回 403；`regenerate-secret` 仍允许远程执行，作为紧急处置。
 - 网关由 `GatewaySupervisor` 作为独立 Node 进程启动和守护；插件写 `gateway.json` 并探测，不依赖外部反向代理。
 - 网关主入口判断比较 `process.argv[1]` 与 `import.meta.url` 的真实路径；插件以符号链接（本地 `link` 安装）运行时也能启动。
+- 网关版本号 `GATEWAY_VERSION` 变化后，DSH 启动时会替换 `gateway.pid` 中版本不同的旧网关进程。
+- DSH Desktop 下网关与当前 DSH 进程绑定：`GatewaySupervisor` 传入父进程号和 IPC 通道，DSH 退出时停止自己启动的网关，网关也会在父进程消失或通道关闭时自行退出，避免占用桌面程序文件而阻塞自动更新。普通 `dsh web` 下网关仍独立存活。
 
 ## Android 事实
 
@@ -172,6 +172,7 @@ sdk.dir=~/project/android-sdk
 - **WSL + Windows Tailscale**：如果 Tailscale 只在 Windows，插件在 WSL 里看不到它，但只需要在 Windows 写一条指向 `http://127.0.0.1:39770` 的 Serve/Funnel 规则，不要为 helper 和 DSH 各写一条。先用 Windows 的 `curl.exe http://127.0.0.1:39770/__dsh_gateway/healthz` 确认能访问 WSL 网关。
 - **DSH 页面的系统返回映射**：DSH Web DOM 用 `[data-sidebar-right-expand="true"]` 打开右侧边栏，`[data-sidebar-right-toggle="true"]` 收起右侧边栏，`[data-shortcut-modal="sidebar"]` 是左侧导航（打开时 `rect.left >= 0`），`[data-sidebar-toggle="true"]` 关闭左侧导航。App 的返回顺序是右栏 → 聊天、左栏 → 聊天、聊天 → `moveTaskToBack(true)` 保留 WebView；左侧栏关闭按钮在动画期间可能尚未可见，需要短暂重试。
 - **DSH Desktop 运行在 Electron 下**。插件拉起网关（内置 helper）时设置 `ELECTRON_RUN_AS_NODE=1`，让 Desktop 的可执行文件以 Node 方式运行网关；普通 Node 会忽略该变量。若 Electron fuses 禁止该模式，网关会启动失败，页面和 `gateway.log` 会显示原因。
+- **不要用 `session.parentSession` 判断子代理会话**。当前 DSH 的会话类型在 `session.header.origin`，`subagent` 才是子代理；侧边对话和 rewind 子会话也可能带 `parentSession`，旧版 DSH 没有 `header.origin` 时才退回检查 `parentSession`。
 - **Android 构建的 JDK 下载可能很慢**。Kotlin Toolchain 默认会下载 Temurin JDK 25；网络受限时可以临时把 `androidApp/module.yaml` 的 `settings.jvm.jdk.selectionMode` 设为 `javaHome`，并 `export JAVA_HOME` 指向本机 JDK 25，验证后还原，不要把环境特定的设置提交。
 - **Android SDK 许可**。工具链使用的 SDK 目录下必须有 `licenses/android-sdk-license`，否则会报“Some licenses have not been accepted”。这是本机 SDK 状态，不是仓库问题。
 - **不要保留死代码**。弃用的函数和模块直接删除。
